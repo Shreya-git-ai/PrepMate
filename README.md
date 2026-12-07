@@ -63,8 +63,9 @@ In this workstation check, `npm run dev` selected port `8080`; the API CORS list
 | `GROQ_QUIZ_MODEL` | Quiz model | `llama-3.3-70b-versatile` |
 | `GROQ_REVISION_MODEL` | Revision note model | `llama-3.3-70b-versatile` |
 | `GROQ_TAXONOMY_MODEL` | Topic taxonomy model | `llama-3.3-70b-versatile` |
-| `QNA_DISTANCE_THRESHOLD` | Maximum retrieval distance before Q&A refuses | `0.75` |
-| `QNA_MAX_TOKENS` | Maximum generated answer length | `1200` |
+| `ASK_MIN_SIMILARITY` | Minimum cosine similarity for Q&A when more than five scoped chunks exist | `0.30` |
+| `ASK_MAX_TOKENS` | Maximum generated answer length | `1200` |
+| `ASK_DEBUG` | Log query, scope, retrieved IDs/similarities, and decision (never chunk text) | `0` |
 | `MAX_UPLOAD_SIZE_MB` | Upload size limit | `20` |
 | `FRONTEND_URL` | Additional allowed frontend origin | `http://localhost:5173` |
 
@@ -90,6 +91,9 @@ npm run build
 ```
 
 GitHub Actions runs the backend suite and frontend lint/type checks on pushes and pull requests.
+### Rebuilding the Q&A index
+
+New Chroma collections use cosine distance (`hnsw:space=cosine`), and Q&A similarity is `1 - distance`. Existing collections cannot change their distance metric in place. `python scripts/reindex_chroma.py` reports existing, legacy, and rebuildable chunk counts without changing data. Review those counts, then run `python scripts/reindex_chroma.py --apply` to rebuild from stored PDFs and Postgres topics. This re-embeds all eligible PDFs and removes legacy chunks that lack ownership metadata. Use `python scripts/calibrate_ask.py` to inspect best cosine scores for representative questions on an owned processed library before adjusting `ASK_MIN_SIMILARITY`.
 
 ## Uploaded course PDFs
 
