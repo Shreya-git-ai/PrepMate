@@ -110,6 +110,7 @@ class ChatMessage(Base):
     role = Column(String, nullable=False)
     content = Column(Text, nullable=False)
     citations = Column(JSON, nullable=True)
+    follow_ups = Column(JSON, nullable=False, default=list)
     created_at = Column(DateTime, default=utcnow, nullable=False, index=True)
 
     user = relationship("User", back_populates="chat_messages")

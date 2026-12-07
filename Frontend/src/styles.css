@@ -45,8 +45,10 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
-  --shadow-soft: 0 1px 2px oklch(0.55 0.12 275 / 0.06), 0 8px 24px -12px oklch(0.55 0.12 275 / 0.18);
-  --shadow-lift: 0 2px 4px oklch(0.55 0.12 275 / 0.06), 0 18px 40px -18px oklch(0.55 0.12 275 / 0.28);
+  --shadow-soft:
+    0 1px 2px oklch(0.55 0.12 275 / 0.06), 0 8px 24px -12px oklch(0.55 0.12 275 / 0.18);
+  --shadow-lift:
+    0 2px 4px oklch(0.55 0.12 275 / 0.06), 0 18px 40px -18px oklch(0.55 0.12 275 / 0.28);
 }
 
 :root {
@@ -123,5 +125,52 @@
     color: var(--color-foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+  }
+}
+@layer components {
+  .answer-markdown h1,
+  .answer-markdown h2,
+  .answer-markdown h3 {
+    @apply mb-2 mt-5 font-bold tracking-tight text-foreground;
+  }
+
+  .answer-markdown h1 {
+    @apply text-xl;
+  }
+  .answer-markdown h2 {
+    @apply text-lg;
+  }
+  .answer-markdown h3 {
+    @apply text-base;
+  }
+  .answer-markdown p {
+    @apply my-2;
+  }
+  .answer-markdown ul {
+    @apply my-3 list-disc space-y-1 pl-5;
+  }
+  .answer-markdown ol {
+    @apply my-3 list-decimal space-y-1 pl-5;
+  }
+  .answer-markdown li {
+    @apply pl-1;
+  }
+  .answer-markdown blockquote {
+    @apply my-3 border-l-2 border-primary/50 pl-4 text-muted-foreground;
+  }
+  .answer-markdown table {
+    @apply my-3 block w-full overflow-x-auto border-collapse text-left text-sm;
+  }
+  .answer-markdown th {
+    @apply border border-border bg-muted px-3 py-2 font-semibold;
+  }
+  .answer-markdown td {
+    @apply border border-border px-3 py-2 align-top;
+  }
+  .answer-markdown :not(pre) > code {
+    @apply rounded bg-muted px-1.5 py-0.5 font-mono text-[0.9em] text-foreground;
+  }
+  .answer-markdown hr {
+    @apply my-4 border-border;
   }
 }

@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 from types import SimpleNamespace
 
 import chromadb
@@ -14,6 +14,20 @@ from scripts import reindex_chroma
 
 FIXTURE = Path(__file__).parent / "fixtures" / "certificate.pdf"
 
+def test_citation_cleanup_preserves_markdown_and_followups():
+    import json
+    marker = chr(0x3010) + "Certificate.pdf, p.1" + chr(0x3011)
+    content = "## Award\n**Name** is printed on it. " + marker + "\nSee [Certificate.pdf, p.1] (source: Certificate.pdf)."
+    answer, follow_ups = generator._parse_answer_payload(json.dumps({
+        "answer": content,
+        "follow_ups": ["Who receives it?", "What date is shown?"],
+    }), [{"topic": "Certificate"}])
+    assert "## Award" in answer
+    assert "**Name**" in answer
+    assert chr(0x3010) not in answer
+    assert "[Certificate.pdf, p.1]" not in answer
+    assert "(source:" not in answer
+    assert follow_ups == ["Who receives it?", "What date is shown?"]
 
 def _embedding():
     return embedding_functions.SentenceTransformerEmbeddingFunction(model_name="all-MiniLM-L6-v2")
