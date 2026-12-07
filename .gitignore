@@ -4,5 +4,6 @@ __pycache__/
 vectorstore/
 .env
 venv312/
+*.db
 
 data/raw/*.pdf
