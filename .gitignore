@@ -7,3 +7,10 @@ venv312/
 *.db
 
 data/raw/*.pdf
+
+.pytest_tmp/
+.pytest_cache/
+
+data/raw/
+vectorstore/
+*.db
