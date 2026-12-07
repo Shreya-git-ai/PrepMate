@@ -26,10 +26,7 @@ function LoginPage() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <form
-        onSubmit={handleSubmit}
-        className="w-full max-w-sm rounded-3xl bg-card p-8 shadow-soft"
-      >
+      <form onSubmit={handleSubmit} className="w-full max-w-sm rounded-3xl bg-card p-8 shadow-soft">
         <h1 className="text-xl font-bold">{mode === "login" ? "Log in" : "Create account"}</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           {mode === "login" ? "Welcome back to PrepMate." : "Start studying smarter."}
