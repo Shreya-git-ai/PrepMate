@@ -68,8 +68,10 @@ def test_qna_persists_structured_citations(app_db, user_headers, monkeypatch):
     response = client.post("/qna/ask", headers=user_headers, json={"question": "What is a closure?"})
     assert response.status_code == 200
     assert response.json()["citations"][0]["source"] == "notes.pdf"
+    assert len(response.json()["follow_ups"]) >= 2
     history = client.get("/qna/history", headers=user_headers)
     assert [item["role"] for item in history.json()] == ["user", "assistant"]
+    assert history.json()[1]["follow_ups"] == response.json()["follow_ups"]
 
 
 def test_quiz_attempts_mastery_history_and_ownership(app_db, user_headers, monkeypatch):

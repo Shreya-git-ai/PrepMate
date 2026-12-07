@@ -183,12 +183,18 @@ export function safeDocumentError(message?: string | null): string | null {
 // ---------- Q&A ----------
 
 export type Citation = { source: string; page: number; snippet: string };
-export type AnswerResponse = { question: string; answer: string; citations: Citation[] };
+export type AnswerResponse = {
+  question: string;
+  answer: string;
+  citations: Citation[];
+  follow_ups: string[];
+};
 export type ChatMessage = {
   id: number;
   role: "user" | "assistant";
   content: string;
   citations: Citation[];
+  follow_ups: string[];
   created_at: string;
 };
 

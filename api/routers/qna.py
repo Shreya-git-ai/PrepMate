@@ -42,12 +42,15 @@ def ask_question(
         document_id=req.document_id,
         history=[{"role": item.role, "content": item.content} for item in prior],
     )
-    db.add(models.ChatMessage(user_id=current_user.id, role="user", content=req.question, citations=[]))
+    db.add(models.ChatMessage(
+        user_id=current_user.id, role="user", content=req.question, citations=[], follow_ups=[]
+    ))
     db.add(models.ChatMessage(
         user_id=current_user.id,
         role="assistant",
         content=generated["answer"],
         citations=generated["citations"],
+        follow_ups=generated["follow_ups"],
     ))
     db.commit()
     return {"question": req.question, **generated}
@@ -57,7 +60,7 @@ def ask_question(
     "/history",
     response_model=list[schemas.ChatMessageOut],
     summary="Get recent Q&A history",
-    description="Returns the latest conversation messages in chronological order, with structured source citations.",
+    description="Returns the latest conversation messages in chronological order, with structured citations and grounded follow-up suggestions.",
 )
 def get_history(
     limit: int = Query(50, ge=1, le=200),

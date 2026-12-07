@@ -67,6 +67,7 @@ class AnswerResponse(BaseModel):
     question: str
     answer: str
     citations: list[AnswerCitation] = Field(default_factory=list)
+    follow_ups: list[str] = Field(default_factory=list)
 
 
 class ChatMessageOut(BaseModel):
@@ -74,6 +75,7 @@ class ChatMessageOut(BaseModel):
     role: str
     content: str
     citations: list[AnswerCitation] = Field(default_factory=list)
+    follow_ups: list[str] = Field(default_factory=list)
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
