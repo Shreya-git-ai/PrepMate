@@ -1,70 +1,185 @@
 import os
-import shutil
+import logging
+from pathlib import Path
 from typing import List
 
-from fastapi import APIRouter, Depends, UploadFile, File, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
-from api.database import get_db
-from api import models, schemas
-from api import auth_core as auth
-from ingestion.embed_and_store import process_single_file
+from api import auth_core as auth, models, schemas
+from api.database import SessionLocal, get_db
+from api.exceptions import AIServiceError
+from api.upload_validation import document_upload_path, validate_pdf_upload
+from ingestion.embed_and_store import delete_document_chunks, process_single_file
 
-
-import logging
-import traceback
 router = APIRouter(prefix="/documents", tags=["ingestion"])
 
-UPLOAD_DIR = "data/raw"
+UPLOAD_DIR = Path("data/raw")
+MAX_UPLOAD_SIZE_BYTES = int(os.getenv("MAX_UPLOAD_SIZE_MB", "20")) * 1024 * 1024
+READ_CHUNK_SIZE = 1024 * 1024
 
 
-@router.post("/upload", response_model=schemas.DocumentOut)
-def upload_document(
+def _process_document(document_id: int, user_id: int, file_path: str, filename: str):
+    """Background worker; owns its DB session because the request session closes."""
+    db = SessionLocal()
+    try:
+        document = db.query(models.Document).filter(models.Document.id == document_id).first()
+        if document is None:
+            return
+        document.status = "processing"
+        document.error_message = None
+        db.commit()
+
+        try:
+            result = process_single_file(
+                file_path,
+                user_id=user_id,
+                document_id=document_id,
+                source_name=filename,
+            )
+        except Exception as exc:
+            if not isinstance(exc, AIServiceError):
+                logging.getLogger(__name__).error(
+                    "Document %s processing failed (%s)", document_id, type(exc).__name__
+                )
+            raise
+
+        document.status = "processed"
+        document.error_message = None
+        document.topics_source = result.get("topics_source", "llm") if isinstance(result, dict) else "llm"
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        document = db.query(models.Document).filter(models.Document.id == document_id).first()
+        if document is not None:
+            document.status = "failed"
+            document.error_message = (
+                exc.message if isinstance(exc, AIServiceError)
+                else "Could not process this PDF. Check that it contains readable text and retry."
+            )
+            document.topics_source = None
+            db.commit()
+    finally:
+        db.close()
+
+
+@router.post(
+    "/upload",
+    response_model=schemas.DocumentOut,
+    status_code=202,
+    summary="Upload a PDF for processing",
+    description="Accepts a PDF up to MAX_UPLOAD_SIZE_MB (20 MB by default), stores it under the authenticated user's UUID path, and queues embedding. Example response: {\"id\":12,\"filename\":\"lecture.pdf\",\"status\":\"pending\",\"error_message\":null}.",
+)
+async def upload_document(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user),
 ):
-    if not file.filename.endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Only PDF files are supported")
+    filename = file.filename or ""
+    validate_pdf_upload(filename, b"", 0, MAX_UPLOAD_SIZE_BYTES, check_content=False)
 
-    os.makedirs(UPLOAD_DIR, exist_ok=True)
-    dest_path = os.path.join(UPLOAD_DIR, file.filename)
-    with open(dest_path, "wb") as f:
-        shutil.copyfileobj(file.file, f)
+    dest_path = document_upload_path(UPLOAD_DIR, current_user.id)
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
 
-    document = models.Document(
-        owner_id=current_user.id,
-        filename=file.filename,
-        status="pending",
-    )
-    db.add(document)
-    db.commit()
-    db.refresh(document)
-
+    total_size = 0
+    header = b""
     try:
-        chunk_count = process_single_file(dest_path)
-        document.status = "processed"
-    except Exception as e:
-        document.status = "failed"
+        with dest_path.open("wb") as output:
+            while chunk := await file.read(READ_CHUNK_SIZE):
+                if not header:
+                    header = chunk[:1024]
+                total_size += len(chunk)
+                if total_size > MAX_UPLOAD_SIZE_BYTES:
+                    validate_pdf_upload(filename, header, total_size, MAX_UPLOAD_SIZE_BYTES)
+                output.write(chunk)
+
+        validate_pdf_upload(filename, header, total_size, MAX_UPLOAD_SIZE_BYTES)
+
+        document = models.Document(
+            owner_id=current_user.id,
+            filename=filename,
+            status="pending",
+            storage_path=str(dest_path.relative_to(UPLOAD_DIR)),
+        )
+        db.add(document)
+        db.query(models.RevisionNote).filter(
+            models.RevisionNote.user_id == current_user.id
+        ).delete(synchronize_session=False)
         db.commit()
-        print("UPLOAD FAILED:", str(e))
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=f"Failed to process document: {str(e)}")
+        db.refresh(document)
+        background_tasks.add_task(
+            _process_document,
+            document.id,
+            current_user.id,
+            str(dest_path),
+            filename,
+        )
+        return document
+    except Exception:
+        dest_path.unlink(missing_ok=True)
+        raise
+    finally:
+        await file.close()
 
-    db.commit()
-    db.refresh(document)
-    return document
 
-
-@router.get("", response_model=List[schemas.DocumentOut])
+@router.get("", response_model=List[schemas.DocumentOut], summary="List owned documents", description="Returns this user's uploads and processing states.")
 def list_documents(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user),
 ):
-    # Sirf current user ke apne documents dikhao, sabke nahi
     return (
         db.query(models.Document)
         .filter(models.Document.owner_id == current_user.id)
         .order_by(models.Document.id.desc())
         .all()
     )
+
+
+@router.get("/{document_id}", response_model=schemas.DocumentOut, summary="Get document processing status", description="Returns status for an owned document; documents belonging to another user are hidden.")
+def get_document(
+    document_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user),
+):
+    document = db.query(models.Document).filter(
+        models.Document.id == document_id,
+        models.Document.owner_id == current_user.id,
+    ).first()
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return document
+
+
+@router.post("/{document_id}/retry", response_model=schemas.DocumentOut, status_code=202)
+def retry_document(
+    document_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user),
+):
+    document = db.query(models.Document).filter(
+        models.Document.id == document_id,
+        models.Document.owner_id == current_user.id,
+    ).first()
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if document.status != "failed":
+        raise HTTPException(status_code=409, detail="Only failed documents can be retried")
+    if not document.storage_path:
+        raise HTTPException(status_code=409, detail="The stored PDF is unavailable for retry")
+    file_path = (UPLOAD_DIR / document.storage_path).resolve()
+    if not file_path.is_relative_to(UPLOAD_DIR.resolve()) or not file_path.is_file():
+        raise HTTPException(status_code=409, detail="The stored PDF is unavailable for retry")
+
+    delete_document_chunks(current_user.id, document.id)
+    db.query(models.Topic).filter(models.Topic.document_id == document.id).delete(synchronize_session=False)
+    document.status = "pending"
+    document.error_message = None
+    document.topics_source = None
+    db.commit()
+    background_tasks.add_task(
+        _process_document, document.id, current_user.id, str(file_path), document.filename
+    )
+    db.refresh(document)
+    return document

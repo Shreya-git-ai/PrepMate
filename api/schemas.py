@@ -9,7 +9,7 @@ Naming convention:
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, EmailStr, ConfigDict
+from pydantic import BaseModel, EmailStr, ConfigDict, Field
 
 
 # ---------- User / Auth ----------
@@ -44,6 +44,8 @@ class DocumentOut(BaseModel):
     id: int
     filename: str
     status: str
+    error_message: Optional[str] = None
+    topics_source: Optional[str] = None
     uploaded_at: datetime
 
 
@@ -52,11 +54,67 @@ class DocumentOut(BaseModel):
 class QuestionRequest(BaseModel):
     question: str
     n_results: int = 3
+    document_id: Optional[int] = None
+
+
+class AnswerCitation(BaseModel):
+    source: str
+    page: int
+    snippet: str
 
 
 class AnswerResponse(BaseModel):
     question: str
     answer: str
+    citations: list[AnswerCitation] = Field(default_factory=list)
+
+
+class ChatMessageOut(BaseModel):
+    id: int
+    role: str
+    content: str
+    citations: list[AnswerCitation] = Field(default_factory=list)
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TopicOut(BaseModel):
+    id: int
+    name: str
+    document_id: int
+    document_filename: str
+    topics_source: Optional[str] = None
+    chunk_count: int
+    mastery_score: float
+    raw_accuracy: float
+    total_attempts: int
+
+
+class TopicsResponse(BaseModel):
+    topic_count: int
+    document_count: int
+    topics: list[TopicOut]
+
+
+class RevisionBullet(BaseModel):
+    text: str
+    source: str
+    page: int
+
+
+class RevisionTopicOut(BaseModel):
+    topic: str
+    accuracy: float
+    total_attempts: int
+    notes: list[RevisionBullet]
+
+
+class MasteryHistoryPoint(BaseModel):
+    date: str
+    correct: int
+    total: int
+    accuracy: float
 
 
 # ---------- Quiz ----------
@@ -85,11 +143,36 @@ class QuizOut(BaseModel):
     questions: list[QuestionOut]
 
 
+class QuizHistoryOut(BaseModel):
+    id: int
+    topic: str
+    created_at: datetime
+    question_count: int
+
+
+class QuizRunOut(BaseModel):
+    id: int
+    quiz_id: int
+    started_at: datetime
+
+
+class QuizRunResult(BaseModel):
+    id: int
+    quiz_id: int
+    topic: str
+    correct: int
+    total: int
+    accuracy: float
+    duration_seconds: int
+    finished_at: Optional[datetime] = None
+
+
 # ---------- Quiz Attempt ----------
 
 class AttemptSubmit(BaseModel):
     question_id: int
     selected_option: str
+    run_id: int
 
 
 class AttemptResult(BaseModel):
@@ -106,3 +189,4 @@ class TopicMastery(BaseModel):
     total_attempts: int
     correct: int
     mastery_score: float
+    raw_accuracy: float

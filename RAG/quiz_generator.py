@@ -1,51 +1,26 @@
 import json
 import re
-import os
 
-from dotenv import load_dotenv
-from groq import Groq
-
+from RAG.config import groq_client, model_name
+from RAG.prompts import QUIZ_SYSTEM_PROMPT
 from RAG.retriever import search, format_with_citations
+from api.exceptions import NoStudyMaterialError, QuizGenerationError, translate_ai_error
 
-
-load_dotenv()
-
-client = Groq(
-    api_key=os.environ["GROQ_API_KEY"]
-)
-MODEL = "openai/gpt-oss-20b"
-
-
-
-QUIZ_SYSTEM_PROMPT = """
-You are PrepMate's quiz generator.
-
-You create multiple-choice questions STRICTLY from the provided
-study material context.
-
-Never introduce facts, numbers, or claims that aren't in the
-given context.
-
-If the context is not enough, generate fewer questions rather
-than inventing information.
-"""
-
-
-def generate_quiz(topic, num_questions=5, n_context_chunks=6):
+def generate_quiz(topic, user_id, num_questions=5, n_context_chunks=6, document_id=None):
 
     # Topic ko semantic search query ki tarah use kar rahe hain
     results = search(
         topic,
-        n_results=n_context_chunks
+        user_id=user_id,
+        n_results=n_context_chunks,
+        document_id=document_id,
+        topic=topic,
     )
 
     # Check karo ki kuch study material mila bhi hai ya nahi
     if not results["documents"][0]:
 
-        raise ValueError(
-            f"No study material found for topic '{topic}'. "
-            f"Check the topic name against your taxonomy."
-        )
+        raise NoStudyMaterialError(topic)
 
     # Retrieved chunks ko readable context mein convert karo
     context = format_with_citations(results)
@@ -82,35 +57,42 @@ Schema for each question:
 """
 
     # Groq call
-    response = client.chat.completions.create(
-        model=MODEL,
-        messages=[
-            {
-                "role": "system",
-                "content": QUIZ_SYSTEM_PROMPT
-            },
-            {
-                "role": "user",
-                "content": prompt
-            }
-        ],
-        temperature=0.4
-    )
+    try:
+        response = groq_client().chat.completions.create(
+            model=model_name("GROQ_QUIZ_MODEL", "openai/gpt-oss-20b"),
+            messages=[
+                {"role": "system", "content": QUIZ_SYSTEM_PROMPT},
+                {"role": "user", "content": prompt}
+            ],
+            temperature=0.4
+        )
+    except Exception as exc:
+        raise translate_ai_error(exc, context="quiz generation") from exc
 
     # LLM response se JSON questions nikaalo
-    questions = _parse_json_array(
-        response.choices[0].message.content
-    )
+    try:
+        questions = _parse_json_array(response.choices[0].message.content)
+    except (ValueError, TypeError) as exc:
+        raise QuizGenerationError("The quiz response could not be read. Please try again.") from exc
 
     # Invalid questions ko remove karo
-    return _validate_questions(questions)
+    valid_questions = _validate_questions(questions)
+    if not valid_questions:
+        raise QuizGenerationError("The quiz response did not contain valid questions. Please try again.")
+    return valid_questions
 
 
 def _validate_questions(questions):
 
+    if not isinstance(questions, list):
+        return []
+
     valid = []
 
     for q in questions:
+
+        if not isinstance(q, dict):
+            continue
 
         # Required fields present hain?
         if not all(
@@ -140,6 +122,9 @@ def _validate_questions(questions):
 
 
 def _parse_json_array(raw):
+
+    if not isinstance(raw, str):
+        raise QuizGenerationError("The quiz response was empty. Please try again.")
 
     # Markdown fences remove karo
     cleaned = re.sub(
@@ -175,9 +160,7 @@ def _parse_json_array(raw):
         except json.JSONDecodeError:
             continue
 
-    raise ValueError(
-        f"Could not parse quiz JSON from LLM output: {raw[:200]}"
-    )
+    raise QuizGenerationError("The quiz response was not valid JSON. Please try again.")
 
 
 if __name__ == "__main__":
@@ -188,6 +171,7 @@ if __name__ == "__main__":
 
     quiz = generate_quiz(
         topic,
+        user_id=int(input("User ID: ")),
         num_questions=3
     )
 
