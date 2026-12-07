@@ -8,10 +8,16 @@ class FakeCollection:
     def count(self):
         return 3
 
+    def get(self, where, include):
+        self.filters.append(where)
+        return {"ids": ["a", "b", "other-user"], "metadatas": [[
+            {"user_id": 9, "topic": "Algebra,Geometry"},
+            {"user_id": 9, "topic": "Geometry"},
+            {"user_id": 2, "topic": "Algebra"},
+        ]]}
+
     def query(self, query_texts, n_results, where):
         self.filters.append(where)
-        if any("topics" in item for item in where.get("$and", [])):
-            return {"ids": [[]], "documents": [[]], "metadatas": [[]], "distances": [[]], "uris": None, "data": None}
         return {
             "ids": [["a", "b", "other-user"]],
             "documents": [["chunk A", "chunk B", "private"]],
