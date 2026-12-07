@@ -28,7 +28,9 @@ def process_single_file(file_path, user_id, document_id, source_name=None):
 
     client = chromadb.PersistentClient(path="./vectorstore")
     embed_fn = embedding_functions.SentenceTransformerEmbeddingFunction(model_name="all-MiniLM-L6-V2")
-    collection = client.get_or_create_collection(name="prepmate", embedding_function=embed_fn)
+    collection = client.get_or_create_collection(
+        name="prepmate", metadata={"hnsw:space": "cosine"}, embedding_function=embed_fn
+    )
 
     ids, documents, metadatas = [], [], []
     for c in chunks:
@@ -38,8 +40,8 @@ def process_single_file(file_path, user_id, document_id, source_name=None):
             "source": c["source"],
             "page": c["page"],
             "topic": ",".join(c["topic"]),
-            "user_id": user_id,
-            "document_id": document_id,
+            "user_id": int(user_id),
+            "document_id": int(document_id),
         })
 
     collection.upsert(ids=ids, documents=documents, metadatas=metadatas)

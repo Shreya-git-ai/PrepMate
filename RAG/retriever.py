@@ -1,3 +1,5 @@
+import re
+
 import chromadb
 from chromadb.utils import embedding_functions
 
@@ -9,7 +11,9 @@ def get_collections():
     embed_fn = embedding_functions.SentenceTransformerEmbeddingFunction(
         model_name="all-MiniLM-L6-v2"
     )
-    return client.get_or_create_collection(name="prepmate", embedding_function=embed_fn)
+    return client.get_or_create_collection(
+        name="prepmate", metadata={"hnsw:space": "cosine"}, embedding_function=embed_fn
+    )
 
 
 def _base_filters(user_id, document_id=None):
@@ -32,17 +36,44 @@ def search(query, user_id, n_results=3, document_id=None, topic=None, source_fil
         filters.append({"source": source_filter})
 
     where = filters[0] if len(filters) == 1 else {"$and": filters}
-    if topic is not None:
-        # Retrieve within the user's scope, then apply the exact stored topic
-        # tags. Ranking is semantic, but unrelated topics never enter context.
-        candidates = collection.query(
-            query_texts=[query],
-            n_results=max(n_results, min(collection.count(), 1000)),
-            where=where,
-        )
-        return _filter_tagged_results(candidates, topic, n_results, user_id, document_id, source_filter)
-
-    return collection.query(query_texts=[query], n_results=n_results, where=where)
+    scoped = collection.get(where=where, include=["metadatas"])
+    count = len(scoped.get("ids", []))
+    if not count:
+        return {"ids": [[]], "documents": [[]], "metadatas": [[]], "distances": [[]], "similarities": [[]], "scoped_count": 0}
+    candidates = collection.query(query_texts=[query], n_results=count, where=where)
+    records = []
+    terms = set(re.findall(r"[a-z0-9]+", query.lower()))
+    for i, chunk_id in enumerate(candidates["ids"][0]):
+        metadata = candidates["metadatas"][0][i] or {}
+        if metadata.get("user_id") != int(user_id):
+            continue
+        if document_id is not None and metadata.get("document_id") != int(document_id):
+            continue
+        if source_filter and metadata.get("source") != source_filter:
+            continue
+        if topic is not None and not _tagged_with(metadata, topic):
+            continue
+        distance = float(candidates["distances"][0][i])
+        similarity = 1.0 - distance
+        text = candidates["documents"][0][i] or ""
+        chunk_terms = set(re.findall(r"[a-z0-9]+", text.lower()))
+        overlap = len(terms & chunk_terms) / max(len(terms), 1)
+        records.append((similarity + 0.08 * overlap, chunk_id, text, metadata, distance, similarity, overlap))
+    records.sort(key=lambda row: row[0], reverse=True)
+    searched_sources = list(dict.fromkeys(
+        row[3].get("source", "Unknown document") for row in records
+    ))
+    records = records[:n_results]
+    return {
+        "ids": [[r[1] for r in records]],
+        "documents": [[r[2] for r in records]],
+        "metadatas": [[r[3] for r in records]],
+        "distances": [[r[4] for r in records]],
+        "similarities": [[r[5] for r in records]],
+        "keyword_overlaps": [[r[6] for r in records]],
+        "scoped_count": count,
+        "searched_sources": searched_sources,
+    }
 
 
 def _filter_tagged_results(results, topic, limit, user_id, document_id=None, source_filter=None):
