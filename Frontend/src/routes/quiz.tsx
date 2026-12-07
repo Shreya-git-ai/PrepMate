@@ -105,12 +105,21 @@ function QuizPage() {
                   <Button
                     key={item.id}
                     variant="secondary"
+                    className="h-auto min-h-16 justify-between gap-4 py-3"
                     onClick={() =>
                       navigate({ to: "/quiz", search: { topic: item.name, quiz_id: undefined } })
                     }
                   >
-                    <Sparkles className="size-4" />
-                    {item.name}
+                    <span className="flex items-center gap-2 text-left">
+                      <Sparkles className="size-4 shrink-0" />
+                      {item.name}
+                    </span>
+                    <span className="text-xs font-normal text-muted-foreground">
+                      {history
+                        .filter((quizItem) => quizItem.topic === item.name)
+                        .reduce((count, quizItem) => count + quizItem.question_count, 0)}{" "}
+                      saved questions
+                    </span>
                   </Button>
                 ))}
               </div>
