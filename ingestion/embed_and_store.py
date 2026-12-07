@@ -1,30 +1,28 @@
+"""Create document-scoped vectors and persist the corresponding topic records."""
+
 import chromadb
 from chromadb.utils import embedding_functions
+
+from api import models
+from api.database import SessionLocal
 from ingestion.chunker import chunk_pdf
 from ingestion.topic_tagger import tag_chunks_batch
-from api.database import SessionLocal
-from api import models
+
 
 def vector_store(file_path, user_id, document_id):
-    """Store one document with ownership metadata and document-scoped IDs."""
     return process_single_file(file_path, user_id, document_id)
 
-def process_single_file(file_path, user_id, document_id, source_name=None):
-    """
-    vector_store() poore data/raw folder ko process karta hai — batch script hai.
-    Yeh function ek single uploaded file ke liye same logic karta hai,
-    api/routers/ingestion.py isko call karega har upload pe.
-    """
-    chunks = chunk_pdf(file_path)
-    if not chunks:
-        raise ValueError(f"No extractable text found in {file_path}")
 
-    texts = [c["text"] for c in chunks]
-    tagged = tag_chunks_batch(texts)
-    for c, t in zip(chunks, tagged):
-        c["topic"] = t["topics"]
-        if source_name:
-            c["source"] = source_name
+def process_single_file(file_path, user_id, document_id, source_name=None):
+    chunks = chunk_pdf(file_path, source_name=source_name)
+    if not chunks:
+        raise ValueError("No extractable text found in this PDF")
+
+    tagged = tag_chunks_batch(chunks)
+    topic_descriptions = {}
+    for chunk, tag in zip(chunks, tagged):
+        chunk["topic"] = tag["topics"]
+        topic_descriptions.update(tag.get("topic_descriptions", {}))
 
     client = chromadb.PersistentClient(path="./vectorstore")
     embed_fn = embedding_functions.SentenceTransformerEmbeddingFunction(model_name="all-MiniLM-L6-V2")
@@ -33,38 +31,73 @@ def process_single_file(file_path, user_id, document_id, source_name=None):
     )
 
     ids, documents, metadatas = [], [], []
-    for c in chunks:
-        ids.append(f"{document_id}_p{c['page']}")
-        documents.append(c["text"])
+    page_indices = {}
+    for chunk in chunks:
+        page = int(chunk["page"])
+        index = page_indices.get(page, 0)
+        page_indices[page] = index + 1
+        ids.append(f"{document_id}_p{page}_c{index}")
+        documents.append(chunk["text"])
         metadatas.append({
-            "source": c["source"],
-            "page": c["page"],
-            "topic": ",".join(c["topic"]),
+            "source": chunk["source"],
+            "page": page,
+            "heading": chunk.get("heading", ""),
+            "topic": ",".join(chunk["topic"]),
             "user_id": int(user_id),
             "document_id": int(document_id),
         })
 
+    # Clear stale page-level IDs and old chunk boundaries before storing the new index.
+    delete_document_chunks(user_id, document_id)
     collection.upsert(ids=ids, documents=documents, metadatas=metadatas)
+
     db = SessionLocal()
     try:
-        db.query(models.Topic).filter(models.Topic.document_id == document_id).delete(synchronize_session=False)
+        old_topics = db.query(models.Topic).filter(
+            models.Topic.document_id == document_id,
+            models.Topic.is_active.is_(True),
+        ).all()
+        for old_topic in old_topics:
+            old_topic.is_active = False
         for name in dict.fromkeys(topic for chunk in chunks for topic in chunk["topic"]):
-            db.add(models.Topic(user_id=user_id, document_id=document_id, name=name))
-        db.query(models.RevisionNote).filter(models.RevisionNote.user_id == user_id).delete(synchronize_session=False)
+            existing = db.query(models.Topic).filter_by(
+                document_id=document_id, name=name
+            ).first()
+            if existing:
+                existing.is_active = True
+                existing.description = topic_descriptions.get(name, "")
+            else:
+                db.add(models.Topic(
+                    user_id=user_id,
+                    document_id=document_id,
+                    name=name,
+                    description=topic_descriptions.get(name, ""),
+                    is_active=True,
+                ))
+        document = db.query(models.Document).filter_by(id=document_id).first()
+        topics_error = next((tag.get("topics_error") for tag in tagged if tag.get("topics_error")), None)
+        if document:
+            document.topics_error = topics_error
+            document.topics_source = "fallback" if topics_error else "llm"
+        db.query(models.RevisionNote).filter(models.RevisionNote.user_id == user_id).delete(
+            synchronize_session=False
+        )
         db.commit()
     except Exception:
         db.rollback()
         raise
     finally:
         db.close()
+
     return {
         "chunk_count": len(ids),
         "topics_source": "fallback" if any(t.get("topics_source") == "fallback" for t in tagged) else "llm",
+        "topics_error": next((t.get("topics_error") for t in tagged if t.get("topics_error")), None),
     }
 
 
 def delete_document_chunks(user_id, document_id):
-    """Remove a document's partial vectors before an idempotent retry."""
+    """Delete all vectors for a document, including chunks made by older versions."""
     client = chromadb.PersistentClient(path="./vectorstore")
     try:
         collection = client.get_collection(name="prepmate")
@@ -73,8 +106,8 @@ def delete_document_chunks(user_id, document_id):
             return
         raise
     collection.delete(where={"$and": [
-        {"user_id": user_id},
-        {"document_id": document_id},
+        {"user_id": int(user_id)},
+        {"document_id": int(document_id)},
     ]})
 
 

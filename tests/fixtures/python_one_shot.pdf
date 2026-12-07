@@ -1,0 +1,245 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 5 0 R 7 0 R 9 0 R 11 0 R 13 0 R 15 0 R 17 0 R 19 0 R 21 0 R] /Count 10 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 197 >>
+stream
+BT
+/F1 12 Tf
+50 760 Td
+(Python Basics) Tj
+0 -22 Td
+(A program combines values, operations, and reusable steps.) Tj
+0 -22 Td
+(Study each concept and practice reading short examples.) Tj
+0 -22 Td
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 236 >>
+stream
+BT
+/F1 12 Tf
+50 760 Td
+(Variables and Input) Tj
+0 -22 Td
+(A variable is a named place to keep a value. Input reads text entered by a user.) Tj
+0 -22 Td
+(name = input\('Name:'\)) Tj
+0 -22 Td
+(age = int\(input\('Age:'\)\)) Tj
+0 -22 Td
+ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 8 0 R >>
+endobj
+8 0 obj
+<< /Length 203 >>
+stream
+BT
+/F1 12 Tf
+50 760 Td
+(Strings) Tj
+0 -22 Td
+(Strings are sequences of characters written inside quotation marks.) Tj
+0 -22 Td
+(message = 'Hello') Tj
+0 -22 Td
+(print\(message.upper\(\)\)) Tj
+0 -22 Td
+ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 10 0 R >>
+endobj
+10 0 obj
+<< /Length 201 >>
+stream
+BT
+/F1 12 Tf
+50 760 Td
+(Operators) Tj
+0 -22 Td
+(Arithmetic operators perform calculations. Assignment operators store a result.) Tj
+0 -22 Td
+(total = 4 + 3 * 2) Tj
+0 -22 Td
+(total += 1) Tj
+0 -22 Td
+ET
+endstream
+endobj
+11 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 12 0 R >>
+endobj
+12 0 obj
+<< /Length 241 >>
+stream
+BT
+/F1 12 Tf
+50 760 Td
+(Comparison and Logical Operators) Tj
+0 -22 Td
+(Comparisons produce True or False. Logical operators combine conditions.) Tj
+0 -22 Td
+(is_adult = age >= 18) Tj
+0 -22 Td
+(ready = is_adult and name != '') Tj
+0 -22 Td
+ET
+endstream
+endobj
+13 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 14 0 R >>
+endobj
+14 0 obj
+<< /Length 240 >>
+stream
+BT
+/F1 12 Tf
+50 760 Td
+(Conditionals) Tj
+0 -22 Td
+(An if statement chooses a branch based on a condition.) Tj
+0 -22 Td
+(if age >= 18:) Tj
+0 -22 Td
+(    print\('Adult'\)) Tj
+0 -22 Td
+(else:) Tj
+0 -22 Td
+(    print\('Minor'\)) Tj
+0 -22 Td
+ET
+endstream
+endobj
+15 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 16 0 R >>
+endobj
+16 0 obj
+<< /Length 273 >>
+stream
+BT
+/F1 12 Tf
+50 760 Td
+(Loops) Tj
+0 -22 Td
+(A for loop repeats over a sequence. A while loop continues while its condition is true.) Tj
+0 -22 Td
+(for item in items:) Tj
+0 -22 Td
+(    print\(item\)) Tj
+0 -22 Td
+(while count < 3:) Tj
+0 -22 Td
+(    count += 1) Tj
+0 -22 Td
+ET
+endstream
+endobj
+17 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 18 0 R >>
+endobj
+18 0 obj
+<< /Length 196 >>
+stream
+BT
+/F1 12 Tf
+50 760 Td
+(Lists) Tj
+0 -22 Td
+(Lists are ordered, mutable collections. Indexing starts at zero.) Tj
+0 -22 Td
+(scores = [80, 90, 95]) Tj
+0 -22 Td
+(scores.append\(100\)) Tj
+0 -22 Td
+ET
+endstream
+endobj
+19 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 20 0 R >>
+endobj
+20 0 obj
+<< /Length 189 >>
+stream
+BT
+/F1 12 Tf
+50 760 Td
+(Tuples) Tj
+0 -22 Td
+(Tuples are ordered collections that cannot be changed after creation.) Tj
+0 -22 Td
+(point = \(3, 5\)) Tj
+0 -22 Td
+(x, y = point) Tj
+0 -22 Td
+ET
+endstream
+endobj
+21 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 22 0 R >>
+endobj
+22 0 obj
+<< /Length 231 >>
+stream
+BT
+/F1 12 Tf
+50 760 Td
+(Functions) Tj
+0 -22 Td
+(Functions group reusable instructions and may return a value.) Tj
+0 -22 Td
+(def double\(value\):) Tj
+0 -22 Td
+(    return value * 2) Tj
+0 -22 Td
+(result = double\(4\)) Tj
+0 -22 Td
+ET
+endstream
+endobj
+xref
+0 23
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000176 00000 n 
+0000000302 00000 n 
+0000000549 00000 n 
+0000000675 00000 n 
+0000000961 00000 n 
+0000001087 00000 n 
+0000001340 00000 n 
+0000001467 00000 n 
+0000001719 00000 n 
+0000001847 00000 n 
+0000002139 00000 n 
+0000002267 00000 n 
+0000002558 00000 n 
+0000002686 00000 n 
+0000003010 00000 n 
+0000003138 00000 n 
+0000003385 00000 n 
+0000003513 00000 n 
+0000003753 00000 n 
+0000003881 00000 n 
+trailer
+<< /Size 23 /Root 1 0 R >>
+startxref
+4163
+%%EOF

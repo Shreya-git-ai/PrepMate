@@ -4,7 +4,6 @@ from sqlalchemy.orm import Session
 from api import auth_core as auth, models, schemas
 from api.database import get_db
 from api.routers.mastery import topic_mastery
-from RAG.retriever import get_topic_chunk_counts
 
 router = APIRouter(prefix="/topics", tags=["topics"])
 
@@ -13,7 +12,7 @@ router = APIRouter(prefix="/topics", tags=["topics"])
     "",
     response_model=schemas.TopicsResponse,
     summary="List the current user's indexed topics",
-    description="Returns topic/document pairs, tagged chunk counts, and recent-weighted mastery. Example: {\"topic_count\":1,\"document_count\":1,\"topics\":[{\"name\":\"Graph Traversal\",\"document_filename\":\"notes.pdf\",\"chunk_count\":3,\"mastery_score\":0.75,\"raw_accuracy\":0.67,\"total_attempts\":3}]}.",
+    description="Returns topic/document pairs, topic descriptions, and recent-weighted mastery. Example: {\"topic_count\":1,\"document_count\":1,\"topics\":[{\"name\":\"Graph Traversal\",\"document_filename\":\"notes.pdf\",\"mastery_score\":0.75,\"raw_accuracy\":0.67,\"total_attempts\":3}]}.",
 )
 def list_topics(
     document_id: int | None = None,
@@ -29,33 +28,48 @@ def list_topics(
             raise HTTPException(status_code=404, detail="Document not found")
 
     query = (
-        db.query(models.Topic, models.Document.filename, models.Document.topics_source)
+        db.query(models.Topic, models.Document.filename)
         .join(models.Document, models.Document.id == models.Topic.document_id)
         .filter(models.Topic.user_id == current_user.id)
+        .filter(models.Topic.is_active.is_(True))
+        .filter(models.Document.status == "processed")
     )
     if document_id is not None:
         query = query.filter(models.Topic.document_id == document_id)
 
     rows = query.order_by(models.Topic.name, models.Topic.document_id).all()
-    counts = get_topic_chunk_counts(current_user.id, document_id)
     response_topics = []
-    for topic, filename, topics_source in rows:
+    for topic, filename in rows:
         mastery = topic_mastery(db, current_user.id, topic.name)
         response_topics.append(
             schemas.TopicOut(
                 id=topic.id,
                 name=topic.name,
+                description=topic.description or "Key ideas covered in this study material.",
                 document_id=topic.document_id,
                 document_filename=filename,
-                topics_source=topics_source,
-                chunk_count=counts.get(topic.name, 0),
                 mastery_score=mastery.mastery_score,
                 raw_accuracy=mastery.raw_accuracy,
                 total_attempts=mastery.total_attempts,
             )
         )
+    active_document_ids = {item.document_id for item in response_topics}
+    recovery_rows = db.query(models.Document).filter(
+        models.Document.owner_id == current_user.id,
+        models.Document.status == "processed",
+    ).all()
+    needs_regeneration = [
+        schemas.TopicRecoveryOut(
+            document_id=document.id,
+            document_filename=document.filename,
+            regenerating=document.topics_status == "processing",
+        )
+        for document in recovery_rows
+        if document.topics_error or document.topics_source == "fallback" or document.id not in active_document_ids
+    ]
     return schemas.TopicsResponse(
         topic_count=len(response_topics),
         document_count=len({item.document_id for item in response_topics}),
         topics=response_topics,
+        needs_regeneration=needs_regeneration,
     )

@@ -47,6 +47,8 @@ def _process_document(document_id: int, user_id: int, file_path: str, filename: 
         document.status = "processed"
         document.error_message = None
         document.topics_source = result.get("topics_source", "llm") if isinstance(result, dict) else "llm"
+        document.topics_error = result.get("topics_error") if isinstance(result, dict) else None
+        document.topics_status = "failed" if document.topics_error else "ready"
         db.commit()
     except Exception as exc:
         db.rollback()
@@ -58,6 +60,8 @@ def _process_document(document_id: int, user_id: int, file_path: str, filename: 
                 else "Could not process this PDF. Check that it contains readable text and retry."
             )
             document.topics_source = None
+            document.topics_error = type(exc).__name__
+            document.topics_status = "failed"
             db.commit()
     finally:
         db.close()
@@ -173,13 +177,77 @@ def retry_document(
         raise HTTPException(status_code=409, detail="The stored PDF is unavailable for retry")
 
     delete_document_chunks(current_user.id, document.id)
-    db.query(models.Topic).filter(models.Topic.document_id == document.id).delete(synchronize_session=False)
+    for topic in db.query(models.Topic).filter(
+        models.Topic.document_id == document.id,
+        models.Topic.is_active.is_(True),
+    ):
+        topic.is_active = False
     document.status = "pending"
     document.error_message = None
     document.topics_source = None
+    document.topics_error = None
+    document.topics_status = "processing"
     db.commit()
     background_tasks.add_task(
         _process_document, document.id, current_user.id, str(file_path), document.filename
+    )
+    db.refresh(document)
+    return document
+
+
+def _regenerate_topics(document_id: int, user_id: int, file_path: str, filename: str):
+    db = SessionLocal()
+    try:
+        from ingestion.embed_and_store import process_single_file
+
+        result = process_single_file(
+            file_path, user_id=user_id, document_id=document_id, source_name=filename
+        )
+        document = db.query(models.Document).filter_by(id=document_id, owner_id=user_id).first()
+        if document:
+            document.topics_error = result.get("topics_error")
+            document.topics_source = result.get("topics_source")
+            document.topics_status = "failed" if document.topics_error else "ready"
+            db.commit()
+    except Exception as exc:
+        logging.getLogger(__name__).exception("Topic regeneration failed for document %s", document_id)
+        db.rollback()
+        document = db.query(models.Document).filter_by(id=document_id, owner_id=user_id).first()
+        if document:
+            document.topics_status = "failed"
+            document.topics_error = getattr(exc, "message", None) or type(exc).__name__
+            db.commit()
+    finally:
+        db.close()
+
+
+@router.post("/{document_id}/regenerate-topics", response_model=schemas.DocumentOut, status_code=202)
+def regenerate_topics(
+    document_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user),
+):
+    document = db.query(models.Document).filter(
+        models.Document.id == document_id,
+        models.Document.owner_id == current_user.id,
+    ).first()
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if document.status != "processed" or not document.storage_path:
+        raise HTTPException(status_code=409, detail="This document cannot regenerate topics yet")
+    file_path = (UPLOAD_DIR / document.storage_path).resolve()
+    if not file_path.is_relative_to(UPLOAD_DIR.resolve()) or not file_path.is_file():
+        raise HTTPException(status_code=409, detail="The stored PDF is unavailable")
+    document.topics_status = "processing"
+    for topic in db.query(models.Topic).filter(
+        models.Topic.document_id == document.id,
+        models.Topic.is_active.is_(True),
+    ):
+        topic.is_active = False
+    db.commit()
+    background_tasks.add_task(
+        _regenerate_topics, document.id, current_user.id, str(file_path), document.filename
     )
     db.refresh(document)
     return document

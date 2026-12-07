@@ -144,7 +144,6 @@ export type Document = {
   filename: string;
   status: string;
   error_message?: string | null;
-  topics_source?: "llm" | "fallback" | null;
   uploaded_at: string;
 };
 
@@ -170,6 +169,10 @@ export function getDocument(documentId: number): Promise<Document> {
 
 export function retryDocument(documentId: number): Promise<Document> {
   return request<Document>(`/documents/${documentId}/retry`, { method: "POST" });
+}
+
+export function regenerateTopics(documentId: number): Promise<Document> {
+  return request<Document>(`/documents/${documentId}/regenerate-topics`, { method: "POST" });
 }
 
 export function safeDocumentError(message?: string | null): string | null {
@@ -316,16 +319,25 @@ export function getWeakTopics(threshold = 0.6, min_attempts = 2): Promise<string
 export type Topic = {
   id: number;
   name: string;
+  description: string;
   document_id: number;
   document_filename: string;
-  topics_source?: "llm" | "fallback" | null;
-  chunk_count: number;
   mastery_score: number;
   raw_accuracy: number;
   total_attempts: number;
 };
 
-export type TopicsResponse = { topic_count: number; document_count: number; topics: Topic[] };
+export type TopicRecovery = {
+  document_id: number;
+  document_filename: string;
+  regenerating: boolean;
+};
+export type TopicsResponse = {
+  topic_count: number;
+  document_count: number;
+  topics: Topic[];
+  needs_regeneration: TopicRecovery[];
+};
 
 export function getTopics(documentId?: number): Promise<TopicsResponse> {
   return request<TopicsResponse>(`/topics${documentId ? `?document_id=${documentId}` : ""}`);

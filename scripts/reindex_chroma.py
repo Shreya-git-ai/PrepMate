@@ -36,18 +36,24 @@ def prepare_documents(db, upload_dir=UPLOAD_DIR, collection=None):
         path = (upload_dir / document.storage_path).resolve()
         if not path.is_relative_to(upload_dir) or not path.is_file():
             continue
-        topics = [row.name for row in db.query(models.Topic).filter(models.Topic.document_id == document.id).all()]
+        topics = [row.name for row in db.query(models.Topic).filter(
+            models.Topic.document_id == document.id, models.Topic.is_active.is_(True)
+        ).all()]
+        page_indices = {}
         for chunk in chunk_pdf(path):
             # Postgres is canonical for topic names; preserve existing per-page
             # tags only for documents that do not have relational topic rows.
             topic = ",".join(topics) if topics else prior_topics.get(
-                (int(document.id), int(chunk["page"])), "Uncategorized"
+                (int(document.id), int(chunk["page"])), "Study Concepts"
             )
+            page = int(chunk["page"])
+            chunk_index = page_indices.get(page, 0)
+            page_indices[page] = chunk_index + 1
             records.append({
-                "id": f"{int(document.id)}_p{int(chunk['page'])}",
+                "id": f"{int(document.id)}_p{page}_c{chunk_index}",
                 "text": chunk["text"],
-                "metadata": {"source": document.filename, "page": int(chunk["page"]),
-                             "topic": topic, "user_id": int(document.owner_id),
+                "metadata": {"source": document.filename, "page": page,
+                             "heading": chunk.get("heading", ""), "topic": topic, "user_id": int(document.owner_id),
                              "document_id": int(document.id)},
             })
     return records

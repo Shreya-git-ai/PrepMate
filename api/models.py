@@ -64,6 +64,8 @@ class Document(Base):
     status = Column(String, default="pending")  # pending | processing | processed | failed
     error_message = Column(Text, nullable=True)
     topics_source = Column(String, nullable=True)
+    topics_error = Column(Text, nullable=True)
+    topics_status = Column(String, nullable=False, default="ready")
     uploaded_at = Column(DateTime, default=utcnow)
 
     owner = relationship("User", back_populates="documents")
@@ -97,6 +99,8 @@ class Topic(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     document_id = Column(Integer, ForeignKey("documents.id"), nullable=False, index=True)
     name = Column(String, nullable=False)
+    description = Column(Text, nullable=False, default="")
+    is_active = Column(Boolean, nullable=False, default=True, index=True)
 
     user = relationship("User", back_populates="topics")
     document = relationship("Document", back_populates="topics")
