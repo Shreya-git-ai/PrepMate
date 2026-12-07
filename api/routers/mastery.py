@@ -1,71 +1,108 @@
-"""
-Tracking/mastery_tracker.py ka raw-sqlite logic yahan ORM queries se
-replace ho gaya hai — ab per-user tracking hoti hai (pehle global thi,
-sabka data ek hi sqlite file mein mix tha).
-"""
+from collections import defaultdict
+from datetime import timezone
+from math import exp
 
-from fastapi import APIRouter, Depends
-from sqlalchemy import func
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
+from api import auth_core as auth, models, schemas
 from api.database import get_db
-from api import models, schemas
-from api import auth_core as auth
 
 router = APIRouter(prefix="/mastery", tags=["mastery"])
 
 
-def _topic_mastery(db: Session, user_id: int, topic: str) -> schemas.TopicMastery:
-    total = db.query(func.count(models.QuizAttempt.id)).filter(
-        models.QuizAttempt.user_id == user_id,
-        models.QuizAttempt.topic == topic,
-    ).scalar() or 0
-
-    correct = db.query(func.count(models.QuizAttempt.id)).filter(
-        models.QuizAttempt.user_id == user_id,
-        models.QuizAttempt.topic == topic,
-        models.QuizAttempt.is_correct.is_(True),
-    ).scalar() or 0
-
-    score = round(correct / total, 3) if total > 0 else 0.0
-
+def topic_mastery(db: Session, user_id: int, topic: str) -> schemas.TopicMastery:
+    attempts = (
+        db.query(models.QuizAttempt)
+        .filter(models.QuizAttempt.user_id == user_id, models.QuizAttempt.topic == topic)
+        .order_by(models.QuizAttempt.timestamp.desc(), models.QuizAttempt.id.desc())
+        .all()
+    )
+    total = len(attempts)
+    correct = sum(1 for attempt in attempts if attempt.is_correct)
+    weights = [exp(-index / 8) for index in range(min(total, 100))]
+    recent = attempts[: len(weights)]
+    weight_total = sum(weights)
+    weighted = sum(weight for attempt, weight in zip(recent, weights) if attempt.is_correct)
     return schemas.TopicMastery(
-        topic=topic, total_attempts=total, correct=correct, mastery_score=score
+        topic=topic,
+        total_attempts=total,
+        correct=correct,
+        mastery_score=round(weighted / weight_total, 3) if weight_total else 0.0,
+        raw_accuracy=round(correct / total, 3) if total else 0.0,
     )
 
 
-@router.get("/topic/{topic}", response_model=schemas.TopicMastery)
+@router.get("/topic/{topic}", response_model=schemas.TopicMastery, summary="Get mastery for a topic")
 def get_topic_mastery(
     topic: str,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user),
 ):
-    return _topic_mastery(db, current_user.id, topic)
+    """Return recent-weighted mastery and all-time raw accuracy for one topic."""
+    return topic_mastery(db, current_user.id, topic)
 
 
-@router.get("/all", response_model=list[schemas.TopicMastery])
+@router.get("/all", response_model=list[schemas.TopicMastery], summary="List topic mastery")
 def get_all_mastery(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user),
 ):
-    topics = db.query(models.QuizAttempt.topic).filter(
-        models.QuizAttempt.user_id == current_user.id
-    ).distinct().all()
+    """List mastery for this user's indexed topics, including unattempted topics."""
+    names = {
+        row[0]
+        for row in db.query(models.Topic.name).filter(models.Topic.user_id == current_user.id).distinct()
+    }
+    names.update(
+        row[0]
+        for row in db.query(models.QuizAttempt.topic)
+        .filter(models.QuizAttempt.user_id == current_user.id)
+        .distinct()
+    )
+    results = [topic_mastery(db, current_user.id, name) for name in names]
+    return sorted(results, key=lambda item: item.mastery_score)
 
-    results = [_topic_mastery(db, current_user.id, t[0]) for t in topics]
-    results.sort(key=lambda m: m.mastery_score)
-    return results
 
-
-@router.get("/weak", response_model=list[str])
+@router.get("/weak", response_model=list[str], summary="List weak topics")
 def get_weak_topics(
-    threshold: float = 0.6,
-    min_attempts: int = 2,
+    threshold: float = Query(0.6, ge=0, le=1),
+    min_attempts: int = Query(2, ge=1),
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user),
 ):
-    all_mastery = get_all_mastery(db=db, current_user=current_user)
+    """Return topic names below the mastery threshold after enough attempts."""
     return [
-        m.topic for m in all_mastery
-        if m.mastery_score < threshold and m.total_attempts >= min_attempts
+        item.topic
+        for item in get_all_mastery(db=db, current_user=current_user)
+        if item.mastery_score < threshold and item.total_attempts >= min_attempts
+    ]
+
+
+@router.get("/history", response_model=list[schemas.MasteryHistoryPoint], summary="Get daily mastery history")
+def get_mastery_history(
+    topic: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(auth.get_current_user),
+):
+    """Aggregate this user's attempts by day, optionally for one topic."""
+    query = db.query(models.QuizAttempt).filter(models.QuizAttempt.user_id == current_user.id)
+    if topic:
+        query = query.filter(models.QuizAttempt.topic == topic)
+    attempts = query.order_by(models.QuizAttempt.timestamp.asc()).all()
+    by_day = defaultdict(lambda: [0, 0])
+    for attempt in attempts:
+        timestamp = attempt.timestamp
+        if timestamp.tzinfo is not None:
+            timestamp = timestamp.astimezone(timezone.utc)
+        key = timestamp.date().isoformat()
+        by_day[key][1] += 1
+        by_day[key][0] += int(attempt.is_correct)
+    return [
+        schemas.MasteryHistoryPoint(
+            date=day,
+            correct=correct,
+            total=total,
+            accuracy=round(correct / total, 3) if total else 0.0,
+        )
+        for day, (correct, total) in sorted(by_day.items())
     ]

@@ -9,7 +9,7 @@ from api import auth_core as auth
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-@router.post("/signup", response_model=schemas.UserOut, status_code=status.HTTP_201_CREATED)
+@router.post("/signup", response_model=schemas.UserOut, status_code=status.HTTP_201_CREATED, summary="Create an account", description="Register a user with a unique email address.")
 def signup(user_in: schemas.UserCreate, db: Session = Depends(get_db)):
     # Basically: SELECT * FROM users WHERE email = 'shreya@gmail.com' LIMIT 1;
     existing = db.query(models.User).filter(models.User.email == user_in.email).first()
@@ -26,7 +26,7 @@ def signup(user_in: schemas.UserCreate, db: Session = Depends(get_db)):
     return user
 
 
-@router.post("/login", response_model=schemas.Token)
+@router.post("/login", response_model=schemas.Token, summary="Log in", description="Exchange an email and password for a bearer access token.")
 def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
     # form_data.username field mein hum email daalenge (OAuth2 spec ka standard field hai)
     user = db.query(models.User).filter(models.User.email == form_data.username).first()

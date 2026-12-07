@@ -81,7 +81,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { title: "PrepMate — AI study assistant for your notes" },
       {
         name: "description",
-        content: "PrepMate turns your PDF notes into summaries, quizzes and targeted revision plans.",
+        content:
+          "PrepMate turns your PDF notes into summaries, quizzes and targeted revision plans.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

@@ -24,15 +24,38 @@ export function clearToken() {
 class ApiError extends Error {
   status: number;
   constructor(message: string, status: number) {
-    super(message);
+    super(`HTTP ${status}: ${message}`);
     this.status = status;
   }
+}
+
+class NetworkError extends Error {
+  constructor() {
+    super(`Cannot reach the server at ${API_BASE_URL}`);
+    this.name = "NetworkError";
+  }
+}
+
+function describeApiDetail(detail: unknown): string {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item) => {
+        if (!item || typeof item !== "object") return String(item);
+        const issue = item as { loc?: unknown[]; msg?: unknown };
+        const location = Array.isArray(issue.loc) ? issue.loc.join(".") : "request";
+        return `${location}: ${typeof issue.msg === "string" ? issue.msg : "Invalid value"}`;
+      })
+      .join("; ");
+  }
+  if (detail && typeof detail === "object") return JSON.stringify(detail);
+  return "The server returned an error without details.";
 }
 
 async function request<T>(
   path: string,
   options: RequestInit = {},
-  auth: boolean = true
+  auth: boolean = true,
 ): Promise<T> {
   const headers: Record<string, string> = {
     ...(options.headers as Record<string, string>),
@@ -43,17 +66,28 @@ async function request<T>(
     if (token) headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
+  } catch {
+    throw new NetworkError();
+  }
 
   if (!res.ok) {
-    let detail = res.statusText;
+    if (auth && res.status === 401) {
+      clearToken();
+      if (typeof window !== "undefined" && window.location.pathname !== "/login") {
+        window.location.replace("/login");
+      }
+    }
+    let detail: unknown = res.statusText;
     try {
       const body = await res.json();
-      detail = body.detail || detail;
+      detail = body?.detail ?? body?.message ?? detail;
     } catch {
       // response JSON nahi tha, statusText hi use karo
     }
-    throw new ApiError(detail, res.status);
+    throw new ApiError(describeApiDetail(detail), res.status);
   }
 
   // 204 No Content jaisi responses ke liye
@@ -74,7 +108,7 @@ export function signup(email: string, password: string): Promise<User> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password }),
     },
-    false
+    false,
   );
 }
 
@@ -92,7 +126,7 @@ export async function login(email: string, password: string): Promise<Token> {
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body,
     },
-    false
+    false,
   );
 
   setToken(token.access_token);
@@ -109,6 +143,8 @@ export type Document = {
   id: number;
   filename: string;
   status: string;
+  error_message?: string | null;
+  topics_source?: "llm" | "fallback" | null;
   uploaded_at: string;
 };
 
@@ -128,9 +164,37 @@ export function getDocuments(): Promise<Document[]> {
   return request<Document[]>("/documents");
 }
 
+export function getDocument(documentId: number): Promise<Document> {
+  return request<Document>(`/documents/${documentId}`);
+}
+
+export function retryDocument(documentId: number): Promise<Document> {
+  return request<Document>(`/documents/${documentId}/retry`, { method: "POST" });
+}
+
+export function safeDocumentError(message?: string | null): string | null {
+  if (!message) return null;
+  if (/error code:|["']error["']\s*:|gsk_[a-z0-9_-]+|invalid api key/i.test(message)) {
+    return "The AI service is not configured correctly. Check GROQ_API_KEY on the server.";
+  }
+  return message;
+}
+
 // ---------- Q&A ----------
 
-export type AnswerResponse = { question: string; answer: string };
+export type Citation = { source: string; page: number; snippet: string };
+export type AnswerResponse = { question: string; answer: string; citations: Citation[] };
+export type ChatMessage = {
+  id: number;
+  role: "user" | "assistant";
+  content: string;
+  citations: Citation[];
+  created_at: string;
+};
+
+export function getChatHistory(): Promise<ChatMessage[]> {
+  return request<ChatMessage[]>("/qna/history");
+}
 
 export function askQuestion(question: string, n_results = 3): Promise<AnswerResponse> {
   return request<AnswerResponse>("/qna/ask", {
@@ -155,10 +219,49 @@ export type Quiz = {
   questions: QuizQuestion[];
 };
 
+export type QuizHistoryItem = {
+  id: number;
+  topic: string;
+  created_at: string;
+  question_count: number;
+};
+
+export type QuizRun = { id: number; quiz_id: number; started_at: string };
+export type QuizRunResult = {
+  id: number;
+  quiz_id: number;
+  topic: string;
+  correct: number;
+  total: number;
+  accuracy: number;
+  duration_seconds: number;
+  finished_at: string | null;
+};
+
+export function getQuizzes(): Promise<QuizHistoryItem[]> {
+  return request<QuizHistoryItem[]>("/quiz");
+}
+
+export function getQuiz(quizId: number): Promise<Quiz> {
+  return request<Quiz>(`/quiz/${quizId}`);
+}
+
+export function startQuizRun(quizId: number): Promise<QuizRun> {
+  return request<QuizRun>(`/quiz/${quizId}/runs`, { method: "POST" });
+}
+
+export function finishQuizRun(runId: number): Promise<QuizRunResult> {
+  return request<QuizRunResult>(`/quiz/runs/${runId}/finish`, { method: "POST" });
+}
+
+export function getQuizRun(runId: number): Promise<QuizRunResult> {
+  return request<QuizRunResult>(`/quiz/runs/${runId}`);
+}
+
 export function generateQuiz(
   topic: string,
   num_questions = 5,
-  document_id?: number
+  document_id?: number,
 ): Promise<Quiz> {
   return request<Quiz>("/quiz/generate", {
     method: "POST",
@@ -176,12 +279,13 @@ export type AttemptResult = {
 
 export function submitAttempt(
   question_id: number,
-  selected_option: string
+  selected_option: string,
+  run_id: number,
 ): Promise<AttemptResult> {
   return request<AttemptResult>("/quiz/attempt", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question_id, selected_option }),
+    body: JSON.stringify({ question_id, selected_option, run_id }),
   });
 }
 
@@ -192,6 +296,7 @@ export type TopicMastery = {
   total_attempts: number;
   correct: number;
   mastery_score: number;
+  raw_accuracy: number;
 };
 
 export function getAllMastery(): Promise<TopicMastery[]> {
@@ -202,4 +307,46 @@ export function getWeakTopics(threshold = 0.6, min_attempts = 2): Promise<string
   return request<string[]>(`/mastery/weak?threshold=${threshold}&min_attempts=${min_attempts}`);
 }
 
-export { ApiError };
+export type Topic = {
+  id: number;
+  name: string;
+  document_id: number;
+  document_filename: string;
+  topics_source?: "llm" | "fallback" | null;
+  chunk_count: number;
+  mastery_score: number;
+  raw_accuracy: number;
+  total_attempts: number;
+};
+
+export type TopicsResponse = { topic_count: number; document_count: number; topics: Topic[] };
+
+export function getTopics(documentId?: number): Promise<TopicsResponse> {
+  return request<TopicsResponse>(`/topics${documentId ? `?document_id=${documentId}` : ""}`);
+}
+
+export type RevisionBullet = { text: string; source: string; page: number };
+export type RevisionTopic = {
+  topic: string;
+  accuracy: number;
+  total_attempts: number;
+  notes: RevisionBullet[];
+};
+
+export function getRevision(): Promise<RevisionTopic[]> {
+  return request<RevisionTopic[]>("/revision");
+}
+
+export type MasteryHistoryPoint = {
+  date: string;
+  correct: number;
+  total: number;
+  accuracy: number;
+};
+
+export function getMasteryHistory(topic?: string): Promise<MasteryHistoryPoint[]> {
+  const query = topic ? `?topic=${encodeURIComponent(topic)}` : "";
+  return request<MasteryHistoryPoint[]>(`/mastery/history${query}`);
+}
+
+export { ApiError, NetworkError };

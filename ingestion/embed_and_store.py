@@ -1,37 +1,15 @@
 import chromadb
 from chromadb.utils import embedding_functions
-from ingestion.chunker import chunk_folder, chunk_pdf
-from ingestion.topic_tagger import tag_chunks_batch, topics_to_metadata_string   # NEW
+from ingestion.chunker import chunk_pdf
+from ingestion.topic_tagger import tag_chunks_batch
+from api.database import SessionLocal
+from api import models
 
-Data_folder = "data/raw"
+def vector_store(file_path, user_id, document_id):
+    """Store one document with ownership metadata and document-scoped IDs."""
+    return process_single_file(file_path, user_id, document_id)
 
-def vector_store():
-    chunks = chunk_folder(Data_folder)
-    print("total chunks are", len(chunks))
-    if not chunks:
-        print("pdf not found")
-
-    # --- NEW: tag chunks with topics before building metadata ---
-    texts = [c["text"] for c in chunks]
-    tagged = tag_chunks_batch(texts)
-    for c, t in zip(chunks, tagged):
-        c["topic"] = topics_to_metadata_string(t["topics"])
-    # --------------------------------------------------------------
-
-    client = chromadb.PersistentClient(path="./vectorstore")
-    embed_fn = embedding_functions.SentenceTransformerEmbeddingFunction(model_name="all-MiniLM-L6-V2")
-    collections = client.get_or_create_collection(name="prepmate", embedding_function=embed_fn)
-    ids = []
-    documents = []
-    metadatas = []
-    for c in chunks:
-        ids.append(f"{c['source']}_p{c['page']}")
-        documents.append(c["text"])
-        metadatas.append({"source": c["source"], "page": c["page"], "topic": c["topic"]})
-    collections.add(ids=ids, documents=documents, metadatas=metadatas)
-    print(f"Stored {len(ids)} chunks in collection 'PrepMate'.")
-
-def process_single_file(file_path):
+def process_single_file(file_path, user_id, document_id, source_name=None):
     """
     vector_store() poore data/raw folder ko process karta hai — batch script hai.
     Yeh function ek single uploaded file ke liye same logic karta hai,
@@ -44,21 +22,61 @@ def process_single_file(file_path):
     texts = [c["text"] for c in chunks]
     tagged = tag_chunks_batch(texts)
     for c, t in zip(chunks, tagged):
-        c["topic"] = topics_to_metadata_string(t["topics"])
+        c["topic"] = t["topics"]
+        if source_name:
+            c["source"] = source_name
 
     client = chromadb.PersistentClient(path="./vectorstore")
     embed_fn = embedding_functions.SentenceTransformerEmbeddingFunction(model_name="all-MiniLM-L6-V2")
-    collection = client.get_or_create_collection(name="prepmate", embedding_function=embed_fn)
+    collection = client.get_or_create_collection(
+        name="prepmate", metadata={"hnsw:space": "cosine"}, embedding_function=embed_fn
+    )
 
     ids, documents, metadatas = [], [], []
     for c in chunks:
-        ids.append(f"{c['source']}_p{c['page']}")
+        ids.append(f"{document_id}_p{c['page']}")
         documents.append(c["text"])
-        metadatas.append({"source": c["source"], "page": c["page"], "topic": c["topic"]})
+        metadatas.append({
+            "source": c["source"],
+            "page": c["page"],
+            "topic": ",".join(c["topic"]),
+            "user_id": int(user_id),
+            "document_id": int(document_id),
+        })
 
-    collection.add(ids=ids, documents=documents, metadatas=metadatas)
-    return len(ids)
+    collection.upsert(ids=ids, documents=documents, metadatas=metadatas)
+    db = SessionLocal()
+    try:
+        db.query(models.Topic).filter(models.Topic.document_id == document_id).delete(synchronize_session=False)
+        for name in dict.fromkeys(topic for chunk in chunks for topic in chunk["topic"]):
+            db.add(models.Topic(user_id=user_id, document_id=document_id, name=name))
+        db.query(models.RevisionNote).filter(models.RevisionNote.user_id == user_id).delete(synchronize_session=False)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+    return {
+        "chunk_count": len(ids),
+        "topics_source": "fallback" if any(t.get("topics_source") == "fallback" for t in tagged) else "llm",
+    }
+
+
+def delete_document_chunks(user_id, document_id):
+    """Remove a document's partial vectors before an idempotent retry."""
+    client = chromadb.PersistentClient(path="./vectorstore")
+    try:
+        collection = client.get_collection(name="prepmate")
+    except Exception as exc:
+        if "does not exist" in str(exc).lower() or "not found" in str(exc).lower():
+            return
+        raise
+    collection.delete(where={"$and": [
+        {"user_id": user_id},
+        {"document_id": document_id},
+    ]})
 
 
 if __name__ == "__main__":
-    vector_store()
+    raise RuntimeError("Upload documents through the authenticated API to assign user and document IDs")

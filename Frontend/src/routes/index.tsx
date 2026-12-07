@@ -1,13 +1,26 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Loader2, Upload, MessageCircleQuestion, Sparkles } from "lucide-react";
+import {
+  FileText,
+  Loader2,
+  Upload,
+  MessageCircleQuestion,
+  Sparkles,
+  RotateCcw,
+} from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { useAuth } from "@/lib/auth-context";
-import { getToken, getDocuments, uploadDocument } from "@/lib/api";
+import {
+  getToken,
+  getDocuments,
+  uploadDocument,
+  retryDocument,
+  safeDocumentError,
+} from "@/lib/api";
+import { countDocuments } from "@/lib/document-stats.js";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -32,6 +45,9 @@ function HomePage() {
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [retryingId, setRetryingId] = useState<number | null>(null);
+  const [retryError, setRetryError] = useState<string | null>(null);
+  const [retryErrorId, setRetryErrorId] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -53,14 +69,21 @@ function HomePage() {
     queryKey: ["documents"],
     queryFn: getDocuments,
     enabled: hasToken,
+    refetchInterval: (query) =>
+      query.state.data?.some(
+        (document) => document.status === "pending" || document.status === "processing",
+      )
+        ? 1500
+        : false,
   });
+  const stats = countDocuments(documents);
 
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const file = files[0];
     if (!file) return;
 
-    if (!file.name.endsWith(".pdf")) {
+    if (!file.name.toLowerCase().endsWith(".pdf")) {
       setUploadError("Only PDF files are supported.");
       return;
     }
@@ -74,6 +97,21 @@ function HomePage() {
       setUploadError(err instanceof Error ? err.message : "Upload failed. Please try again.");
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleRetry = async (documentId: number) => {
+    setRetryingId(documentId);
+    setRetryError(null);
+    setRetryErrorId(null);
+    try {
+      await retryDocument(documentId);
+      await queryClient.invalidateQueries({ queryKey: ["documents"] });
+    } catch (err) {
+      setRetryError(err instanceof Error ? err.message : "Retry failed. Please try again.");
+      setRetryErrorId(documentId);
+    } finally {
+      setRetryingId(null);
     }
   };
 
@@ -109,7 +147,7 @@ function HomePage() {
           </span>
           <h2 className="mt-4 text-lg font-bold">Drop your PDF notes here</h2>
           <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
-            Lecture slides, handwritten scans or textbook chapters — up to 50 MB each.
+            Lecture slides, handwritten scans or textbook chapters — up to 20 MB each.
           </p>
 
           <input
@@ -138,11 +176,12 @@ function HomePage() {
           )}
         </section>
 
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            { label: "Materials", value: String(documents.length) },
-            { label: "Processed", value: String(documents.filter((d) => d.status === "processed").length) },
-            { label: "Pending", value: String(documents.filter((d) => d.status !== "processed").length) },
+            { label: "Materials", value: String(stats.materials) },
+            { label: "Processed", value: String(stats.processed) },
+            { label: "Processing", value: String(stats.processing) },
+            { label: "Failed", value: String(stats.failed) },
           ].map((s) => (
             <div key={s.label} className="rounded-2xl bg-card p-5 shadow-soft">
               <p className="text-2xl font-extrabold">{s.value}</p>
@@ -154,9 +193,7 @@ function HomePage() {
         <section>
           <h2 className="mb-3 text-base font-bold">Your materials</h2>
 
-          {isLoading && (
-            <p className="text-sm text-muted-foreground">Loading your materials…</p>
-          )}
+          {isLoading && <p className="text-sm text-muted-foreground">Loading your materials…</p>}
 
           {!isLoading && documents.length === 0 && (
             <p className="text-sm text-muted-foreground">
@@ -166,7 +203,10 @@ function HomePage() {
 
           <div className="grid gap-4 sm:grid-cols-2">
             {documents.map((m) => (
-              <article key={m.id} className="rounded-2xl bg-card p-5 shadow-soft transition-shadow hover:shadow-lift">
+              <article
+                key={m.id}
+                className="rounded-2xl bg-card p-5 shadow-soft transition-shadow hover:shadow-lift"
+              >
                 <div className="flex items-start gap-3">
                   <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-secondary text-secondary-foreground">
                     <FileText className="size-5" />
@@ -180,31 +220,67 @@ function HomePage() {
                 </div>
                 <div className="mt-4 flex items-center justify-between gap-2">
                   {m.status === "processed" ? (
-                    <Badge className="rounded-lg bg-success text-success-foreground">
-                      Ready
-                    </Badge>
+                    <Badge className="rounded-lg bg-success text-success-foreground">Ready</Badge>
                   ) : m.status === "failed" ? (
                     <Badge className="rounded-lg bg-destructive text-destructive-foreground">
                       Failed
                     </Badge>
                   ) : (
                     <Badge className="rounded-lg bg-warning text-warning-foreground">
-                      <Loader2 className="mr-1 size-3 animate-spin" /> Processing
+                      <Loader2 className="mr-1 size-3 animate-spin" />{" "}
+                      {m.status === "pending" ? "Pending" : "Processing"}
                     </Badge>
                   )}
                   <div className="flex gap-1">
-                    <Button asChild variant="ghost" size="sm" className="rounded-lg font-semibold">
-                      <Link to="/ask">
-                        <MessageCircleQuestion className="size-4" /> Ask
-                      </Link>
-                    </Button>
-                    <Button asChild variant="ghost" size="sm" className="rounded-lg font-semibold">
-                      <Link to="/topics">
-                        <Sparkles className="size-4" /> Topics
-                      </Link>
-                    </Button>
+                    {m.status === "processed" ? (
+                      <>
+                        <Button
+                          asChild
+                          variant="ghost"
+                          size="sm"
+                          className="rounded-lg font-semibold"
+                        >
+                          <Link to="/ask">
+                            <MessageCircleQuestion className="size-4" /> Ask
+                          </Link>
+                        </Button>
+                        <Button
+                          asChild
+                          variant="ghost"
+                          size="sm"
+                          className="rounded-lg font-semibold"
+                        >
+                          <Link to="/topics">
+                            <Sparkles className="size-4" /> Topics
+                          </Link>
+                        </Button>
+                      </>
+                    ) : m.status === "failed" ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="rounded-lg"
+                        disabled={retryingId === m.id}
+                        onClick={() => handleRetry(m.id)}
+                      >
+                        {retryingId === m.id ? (
+                          <Loader2 className="mr-1 size-3 animate-spin" />
+                        ) : (
+                          <RotateCcw className="mr-1 size-3" />
+                        )}
+                        Retry
+                      </Button>
+                    ) : null}
                   </div>
                 </div>
+                {m.status === "failed" && safeDocumentError(m.error_message) && (
+                  <p className="mt-2 text-sm text-destructive">
+                    {safeDocumentError(m.error_message)}
+                  </p>
+                )}
+                {retryError && retryingId === null && retryErrorId === m.id && (
+                  <p className="mt-2 text-sm text-destructive">{retryError}</p>
+                )}
               </article>
             ))}
           </div>
