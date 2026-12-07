@@ -37,13 +37,13 @@ def test_real_embedding_scoped_search_and_answer_citations(tmp_path, monkeypatch
     client = chromadb.PersistentClient(path=str(tmp_path / "vectors"))
     collection = client.create_collection("prepmate", metadata={"hnsw:space": "cosine"}, embedding_function=_embedding())
     text = chunk_pdf(FIXTURE)[0]["text"]
-    collection.add(ids=["17_p1", "other_p1"], documents=[text, "Quantum mechanics describes wave functions and particles."], metadatas=[
+    collection.add(ids=["17_p1_c0", "other_p1_c0"], documents=[text, "Quantum mechanics describes wave functions and particles."], metadatas=[
         {"user_id": 5, "document_id": 17, "source": "Certificate.pdf", "page": 1, "topic": "Certificate"},
         {"user_id": 8, "document_id": 18, "source": "Physics.pdf", "page": 1, "topic": "Physics"},
     ])
     monkeypatch.setattr(retriever, "get_collections", lambda: collection)
     result = retriever.search("certificate is awarded to?", user_id=5, n_results=3)
-    assert result["ids"] == [["17_p1"]]
+    assert result["ids"] == [["17_p1_c0"]]
     assert result["similarities"][0][0] == pytest.approx(1 - result["distances"][0][0])
 
     class FakeGroq:
@@ -67,9 +67,9 @@ def test_greeting_skips_retrieval_and_out_of_scope_shows_closest_matches(monkeyp
     monkeypatch.setattr(generator, "search", lambda *a, **k: pytest.fail("greeting must skip retrieval"))
     assert generator.generate_answer("Hi!", user_id=1)["citations"] == []
 
-    results = {"ids": [[str(i) for i in range(6)]], "documents": [[f"unrelated passage {i}" for i in range(6)]],
-               "metadatas": [[{"source": "Notes.pdf", "page": i + 1} for i in range(6)]],
-               "similarities": [[0.2] * 6], "scoped_count": 6}
+    results = {"ids": [[str(i) for i in range(9)]], "documents": [[f"unrelated passage {i}" for i in range(9)]],
+               "metadatas": [[{"source": "Notes.pdf", "page": i + 1} for i in range(9)]],
+               "similarities": [[0.2] * 9], "scoped_count": 9}
     monkeypatch.setattr(generator, "search", lambda *a, **k: results)
     answer = generator.generate_answer("Explain mitochondria", user_id=1)
     assert "Notes.pdf" in answer["answer"] and "Closest matches" in answer["answer"]
@@ -77,7 +77,7 @@ def test_greeting_skips_retrieval_and_out_of_scope_shows_closest_matches(monkeyp
 
     lexical = {"ids": [["certificate"]], "documents": [["A certificate is given on completion."]],
                "metadatas": [[{"source": "Certificate.pdf", "page": 1}]],
-               "similarities": [[0.18]], "keyword_overlaps": [[1.0]], "scoped_count": 8}
+               "similarities": [[0.18]], "keyword_overlaps": [[1.0]], "scoped_count": 9}
     monkeypatch.setattr(generator, "search", lambda *a, **k: lexical)
     class FakeClient:
         class chat:
@@ -129,7 +129,7 @@ def test_reindex_is_idempotent_and_removes_legacy_chunks(app_db, user_headers, t
     assert reindex_chroma.reindex(apply=True, vector_dir=vector_dir, upload_dir=raw, db=db)["rebuilt"] == 1
     rebuilt = client.get_collection("prepmate")
     data = rebuilt.get(include=["metadatas"])
-    assert data["ids"] == [f"{document.id}_p1"]
+    assert data["ids"] == [f"{document.id}_p1_c0"]
     assert data["metadatas"][0]["user_id"] == int(user.id)
     assert data["metadatas"][0]["document_id"] == int(document.id)
     assert data["metadatas"][0]["topic"] == "Certificate"

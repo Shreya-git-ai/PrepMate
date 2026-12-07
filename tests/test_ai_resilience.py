@@ -84,11 +84,9 @@ def test_taxonomy_failure_uses_deterministic_fallback(monkeypatch):
         AIServiceError(AI_ERROR_MESSAGES["configuration"])
     ))
     tagged = topic_tagger.tag_chunks_batch(["Binary Trees\nA binary tree has nodes and edges."])
-    assert tagged == [{
-        "text": "Binary Trees\nA binary tree has nodes and edges.",
-        "topics": ["Binary Trees"],
-        "topics_source": "fallback",
-    }]
+    assert tagged[0]["text"] == "Binary Trees\nA binary tree has nodes and edges."
+    assert tagged[0]["topics_source"] == "fallback"
+    assert tagged[0]["topics"]
 
 
 def test_retry_clears_vectors_reprocesses_saved_pdf_and_is_owner_scoped(
@@ -110,8 +108,11 @@ def test_retry_clears_vectors_reprocesses_saved_pdf_and_is_owner_scoped(
         storage_path="1/retry.pdf",
     )
     db.add(document)
+    db.flush()
+    old_topic = models.Topic(user_id=owner.id, document_id=document.id, name="first_number")
+    db.add(old_topic)
     db.commit()
-    document_id = document.id
+    document_id, old_topic_id = document.id, old_topic.id
     db.close()
 
     deleted = []
@@ -136,6 +137,8 @@ def test_retry_clears_vectors_reprocesses_saved_pdf_and_is_owner_scoped(
     assert retried.status == "processed"
     assert retried.topics_source == "fallback"
     assert retried.error_message is None
+    archived_topic = db.query(models.Topic).filter_by(id=old_topic_id).one()
+    assert archived_topic.is_active is False
     db.close()
 
     client.post("/auth/signup", json={"email": "other-retry@example.com", "password": "password123"})

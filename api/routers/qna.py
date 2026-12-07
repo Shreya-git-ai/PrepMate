@@ -13,7 +13,7 @@ router = APIRouter(prefix="/qna", tags=["qna"])
     "/ask",
     response_model=schemas.AnswerResponse,
     summary="Ask a question about your uploads",
-    description="Uses the last four saved chat turns and user-scoped chunks. For libraries with more than five scoped chunks, it applies the configured cosine similarity cutoff. Example: {\"question\":\"What is a closure?\",\"answer\":\"...\",\"citations\":[{\"source\":\"notes.pdf\",\"page\":2,\"snippet\":\"...\"}]}.",
+    description="Uses the last four saved chat turns and user-scoped chunks. For libraries with more than eight scoped chunks, it applies the configured cosine similarity cutoff. Example: {\"question\":\"What is a closure?\",\"answer\":\"...\",\"citations\":[{\"source\":\"notes.pdf\",\"page\":2,\"snippet\":\"...\"}]}.",
 )
 def ask_question(
     req: schemas.QuestionRequest,

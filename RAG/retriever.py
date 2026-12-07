@@ -29,7 +29,7 @@ def _tagged_with(metadata, topic):
     return topic in [value.strip() for value in old_value.split(",")]
 
 
-def search(query, user_id, n_results=3, document_id=None, topic=None, source_filter=None):
+def search(query, user_id, n_results=5, document_id=None, topic=None, source_filter=None):
     collection = get_collections()
     filters = _base_filters(user_id, document_id)
     if source_filter:
