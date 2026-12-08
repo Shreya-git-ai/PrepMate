@@ -16,8 +16,10 @@ def _get_model():
             if _model is None:
                 backend = os.getenv("EMBEDDING_BACKEND", "fastembed").lower()
                 if backend == "fastembed":
+                    os.environ.setdefault("OMP_NUM_THREADS", "1")
+                    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
                     from fastembed import TextEmbedding
-                    _model = TextEmbedding(model_name=MODEL_NAME)
+                    _model = TextEmbedding(model_name=MODEL_NAME, threads=1, parallel=1)
                 elif backend == "sentence_transformers":
                     from sentence_transformers import SentenceTransformer
                     _model = SentenceTransformer("all-MiniLM-L6-v2", device="cpu")
@@ -41,8 +43,9 @@ def embed_texts(texts):
     model = _get_model()
     backend = os.getenv("EMBEDDING_BACKEND", "fastembed").lower()
     output = []
-    for start in range(0, len(texts), 16):
-        batch = texts[start:start + 16]
+    batch_size = max(1, int(os.getenv("EMBEDDING_BATCH_SIZE", "8")))
+    for start in range(0, len(texts), batch_size):
+        batch = texts[start:start + batch_size]
         if backend == "fastembed":
             output.extend(model.embed(batch))
         else:

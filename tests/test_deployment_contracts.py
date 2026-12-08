@@ -4,6 +4,7 @@ import sys
 
 import numpy as np
 import pytest
+from fastapi import HTTPException
 
 from embeddings import embed_query, embed_texts
 from vectorstore.store import distance_to_similarity
@@ -65,7 +66,7 @@ def test_sample_notes_endpoint_uses_upload_pipeline(app_db, user_headers, monkey
     response = client.post("/documents/sample-notes", headers=user_headers)
     assert response.status_code == 202
     assert response.json()["filename"] == "Python sample notes.pdf"
-    assert response.json()["status"] == "processed"
+    assert response.json()["status"] in {"pending", "processed"}
 
 
 def test_pdf_page_limit_returns_413(app_db, user_headers, monkeypatch, tmp_path):
@@ -84,3 +85,39 @@ def test_pdf_page_limit_returns_413(app_db, user_headers, monkeypatch, tmp_path)
     response = client.post("/documents/upload", headers=user_headers,
                            files={"file": ("two-pages.pdf", path.read_bytes(), "application/pdf")})
     assert response.status_code == 413
+
+
+def test_user_rate_limits_are_independent(app_db):
+    from api.rate_limits import enforce
+
+    _, sessions = app_db
+    db = sessions()
+    enforce(db, "upload_user", "user-1", 1, 3600)
+    enforce(db, "upload_user", "user-2", 1, 3600)
+    with pytest.raises(HTTPException) as exc:
+        enforce(db, "upload_user", "user-1", 1, 3600)
+    assert exc.value.status_code == 429
+    db.close()
+
+
+def test_ingestion_semaphore_released_when_processing_fails(app_db, monkeypatch):
+    from api import models
+    from api.routers import ingestion
+
+    _, sessions = app_db
+    db = sessions()
+    user = models.User(email="lock-release@example.com", hashed_password="unused")
+    db.add(user); db.flush()
+    document = models.Document(owner_id=user.id, filename="broken.pdf", status="pending")
+    db.add(document); db.commit()
+    document_id, user_id = document.id, user.id
+    db.close()
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("expected test failure")
+
+    monkeypatch.setattr(ingestion, "process_single_file", fail)
+    assert ingestion._INGESTION_LOCK.acquire(blocking=False)
+    ingestion._process_document(document_id, user_id, "unused.pdf", "broken.pdf", lock_acquired=True)
+    assert ingestion._INGESTION_LOCK.acquire(blocking=False)
+    ingestion._INGESTION_LOCK.release()

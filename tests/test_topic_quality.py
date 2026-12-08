@@ -22,11 +22,14 @@ EXPECTED = [
 ]
 
 
-def test_taxonomy_model_keeps_qwen_default_and_honors_environment(monkeypatch):
+def test_taxonomy_model_defaults_to_quiz_model_and_honors_environment(monkeypatch):
     monkeypatch.delenv("GROQ_TAXONOMY_MODEL", raising=False)
-    assert model_name("GROQ_TAXONOMY_MODEL", "qwen/qwen3.6-27b") == "qwen/qwen3.6-27b"
+    monkeypatch.delenv("GROQ_QUIZ_MODEL", raising=False)
+    assert model_name("GROQ_TAXONOMY_MODEL", "unused") == model_name("GROQ_QUIZ_MODEL", "llama-3.3-70b-versatile")
+    monkeypatch.setenv("GROQ_QUIZ_MODEL", "llama-test")
+    assert model_name("GROQ_TAXONOMY_MODEL", "unused") == "llama-test"
     monkeypatch.setenv("GROQ_TAXONOMY_MODEL", "qwen/custom-model")
-    assert model_name("GROQ_TAXONOMY_MODEL", "qwen/qwen3.6-27b") == "qwen/custom-model"
+    assert model_name("GROQ_TAXONOMY_MODEL", "unused") == "qwen/custom-model"
 
 
 def _fake_groq(content, calls=None):

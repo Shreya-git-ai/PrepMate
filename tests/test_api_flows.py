@@ -40,7 +40,7 @@ def test_upload_is_queued_and_user_scoped(app_db, user_headers, monkeypatch, tmp
         headers=user_headers,
         files={"file": ("../notes.PDF", b"%PDF-1.7 test document", "application/pdf")},
     )
-    assert response.status_code == 202
+    assert response.status_code == 202, response.text
     assert response.json()["filename"] == "../notes.PDF"
     assert response.json()["status"] == "pending"
     files = list((tmp_path / "raw").rglob("*.pdf"))

@@ -30,6 +30,8 @@ async def lifespan(_app):
             raise RuntimeError("SECRET_KEY must be set to a non-default value in production")
     if os.getenv("ENV", "development").lower() == "production":
         threading.Thread(target=_warm_embeddings, daemon=True, name="embedding-warmup").start()
+        from RAG.config import check_configured_models
+        threading.Thread(target=check_configured_models, daemon=True, name="groq-model-check").start()
     logging.getLogger(__name__).info("Groq API key status: %s", get_groq_status())
     yield
 

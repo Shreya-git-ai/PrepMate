@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+from collections import Counter
 
 import numpy as np
 
@@ -252,37 +253,43 @@ def _json_payload(raw):
 
 
 def _fallback_taxonomy(chunks):
-    from sklearn.cluster import KMeans
-    from sklearn.feature_extraction.text import TfidfVectorizer
+    from embeddings import embed_texts
 
-    prose = [_prose_only(text) for text in chunks]
-    vectorizer = TfidfVectorizer(tokenizer=_topic_tokens, token_pattern=None, lowercase=True,
-                                 stop_words="english", ngram_range=(1, 2), max_features=500)
-    matrix = vectorizer.fit_transform(prose)
-    count = matrix.shape[0]
-    if count == 1:
-        labels = np.zeros(1, dtype=int)
-        k = 1
-    else:
-        k = min(count, max(3, min(8, count // 3)))
-        if matrix.shape[1] == 0:
-            labels = np.arange(count) % k
-        else:
-            unique_vectors = np.unique(matrix.toarray(), axis=0).shape[0]
-            k = min(k, unique_vectors)
-            labels = (np.zeros(count, dtype=int) if k == 1 else
-                      KMeans(n_clusters=k, n_init=10, random_state=42).fit_predict(matrix))
-    terms = np.asarray(vectorizer.get_feature_names_out())
+    count = len(chunks)
+    if count == 0:
+        return [], []
+    k = 1 if count == 1 else min(count, max(3, min(8, count // 3)))
+    try:
+        vectors = embed_texts(chunks).astype(np.float32, copy=False)
+    except Exception:
+        # Dev/test environments without the ONNX model still get a bounded NumPy path.
+        token_rows = [_topic_tokens(text) for text in chunks]
+        vocabulary = list(dict.fromkeys(token for row in token_rows for token in row))
+        lookup = {token: index for index, token in enumerate(vocabulary)}
+        vectors = np.zeros((count, max(1, len(vocabulary))), dtype=np.float32)
+        for row_index, row in enumerate(token_rows):
+            for token, frequency in Counter(row).items():
+                vectors[row_index, lookup[token]] = frequency
+        norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+        vectors /= np.maximum(norms, 1e-12)
+    # Deterministic, bounded k-means over the same normalized MiniLM vectors.
+    centers = vectors[np.linspace(0, count - 1, k, dtype=int)].copy()
+    labels = np.zeros(count, dtype=int)
+    for _ in range(8):
+        labels = np.argmax(vectors @ centers.T, axis=1)
+        for cluster in range(k):
+            members = vectors[labels == cluster]
+            if len(members):
+                center = members.mean(axis=0)
+                centers[cluster] = center / max(float(np.linalg.norm(center)), 1e-12)
+    stop = {"the", "and", "for", "are", "this", "that", "with", "from", "into", "will", "you", "your", "has", "have", "was", "were", "can", "not", "but", "they", "them", "then", "when", "what", "how", "which", "also", "each", "use", "using", "used"}
     topics, assignments = [], [[] for _ in chunks]
     seen_names = set()
     for label in sorted(set(int(value) for value in labels)):
         rows = np.flatnonzero(labels == label)
-        if matrix.shape[1]:
-            means = np.asarray(matrix[rows].mean(axis=0)).ravel()
-            top = [terms[i] for i in means.argsort()[::-1]
-                   if _topic_tokens(terms[i])][:2]
-        else:
-            top = []
+        counts = Counter(token for row in rows for token in _topic_tokens(chunks[int(row)])
+                         if token not in stop and len(token) > 2 and not token.isdigit())
+        top = [term for term, _ in counts.most_common(2)]
         name = " ".join(word.title() for word in top) or f"Study Concepts {label + 1}"
         if name.casefold() in seen_names:
             name = f"{name} {label + 1}"

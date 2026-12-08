@@ -67,11 +67,13 @@ def _process_document(document_id: int, user_id: int, file_path: str | None, fil
             document.topics_status = "failed"
             db.commit()
     finally:
-        db.close()
-        if file_path and os.getenv("VECTOR_BACKEND", "chroma").lower() == "pgvector":
-            Path(file_path).unlink(missing_ok=True)
-        if lock_acquired:
-            _INGESTION_LOCK.release()
+        try:
+            db.close()
+        finally:
+            if file_path and os.getenv("VECTOR_BACKEND", "chroma").lower() == "pgvector":
+                Path(file_path).unlink(missing_ok=True)
+            if lock_acquired:
+                _INGESTION_LOCK.release()
 
 
 @router.post(
@@ -93,17 +95,17 @@ async def upload_document(
 
     if not _INGESTION_LOCK.acquire(blocking=False):
         raise HTTPException(429, "Another upload is processing. Please try again shortly.", headers={"Retry-After": "30"})
-    production_vectors = os.getenv("VECTOR_BACKEND", "chroma").lower() == "pgvector"
-    if production_vectors:
-        handle, temp_name = tempfile.mkstemp(suffix=".pdf")
-        os.close(handle); dest_path = Path(temp_name)
-    else:
-        dest_path = document_upload_path(UPLOAD_DIR, current_user.id)
-        dest_path.parent.mkdir(parents=True, exist_ok=True)
-
+    dest_path = None
     total_size = 0
     header = b""
     try:
+        production_vectors = os.getenv("VECTOR_BACKEND", "chroma").lower() == "pgvector"
+        if production_vectors:
+            handle, temp_name = tempfile.mkstemp(suffix=".pdf")
+            os.close(handle); dest_path = Path(temp_name)
+        else:
+            dest_path = document_upload_path(UPLOAD_DIR, current_user.id)
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
         with dest_path.open("wb") as output:
             while chunk := await file.read(READ_CHUNK_SIZE):
                 if not header:
@@ -145,7 +147,8 @@ async def upload_document(
         )
         return document
     except Exception:
-        dest_path.unlink(missing_ok=True)
+        if dest_path is not None:
+            dest_path.unlink(missing_ok=True)
         _INGESTION_LOCK.release()
         raise
     finally:
@@ -222,7 +225,8 @@ def retry_document(
     document.topics_status = "processing"
     db.commit()
     background_tasks.add_task(
-        _process_document, document.id, current_user.id, str(file_path), document.filename
+        _process_document, document.id, current_user.id, str(file_path), document.filename,
+        False, True,
     )
     db.refresh(document)
     return document
