@@ -87,7 +87,7 @@ def _closest_matches(documents, metadatas):
     return citations
 
 
-def generate_answer(question, user_id, n_results=4, document_id=None, history=None):
+def generate_answer(question, user_id, n_results=5, document_id=None, history=None):
     filters = {"user_id": int(user_id), "document_id": document_id}
     if _is_small_talk(question):
         result = {"answer": "Hi! Ask me a question about the notes in your uploaded PDFs, and I’ll look for an answer there.", "citations": [], "follow_ups": []}
@@ -106,7 +106,9 @@ def generate_answer(question, user_id, n_results=4, document_id=None, history=No
     scoped_count = results.get("scoped_count", len(documents))
     keyword_overlaps = results.get("keyword_overlaps", [[]])[0]
     has_lexical_match = bool(keyword_overlaps and max(keyword_overlaps) >= 0.25)
-    if (scoped_count > 5 and similarities and max(similarities) < threshold
+    # With section-sized chunks, up to eight chunks is still a small library;
+    # let the grounded prompt judge those rather than applying an early cutoff.
+    if (scoped_count > 8 and similarities and max(similarities) < threshold
             and not has_lexical_match):
         citations = _closest_matches(documents, metadatas)
         searched = ", ".join(results.get("searched_sources") or

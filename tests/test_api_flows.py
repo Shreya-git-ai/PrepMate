@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from sqlalchemy.exc import OperationalError
 
 from api import models
-from api.routers import ingestion, topics as topics_router
+from api.routers import ingestion
 from RAG import generator, quiz_generator
 
 
@@ -40,7 +40,7 @@ def test_upload_is_queued_and_user_scoped(app_db, user_headers, monkeypatch, tmp
         headers=user_headers,
         files={"file": ("../notes.PDF", b"%PDF-1.7 test document", "application/pdf")},
     )
-    assert response.status_code == 202
+    assert response.status_code == 202, response.text
     assert response.json()["filename"] == "../notes.PDF"
     assert response.json()["status"] == "pending"
     files = list((tmp_path / "raw").rglob("*.pdf"))
@@ -127,21 +127,66 @@ def test_quiz_attempts_mastery_history_and_ownership(app_db, user_headers, monke
     assert weak.json() == []
 
 
-def test_topics_are_owner_scoped_and_use_chunk_counts(app_db, user_headers, monkeypatch):
+def test_topics_are_owner_scoped_and_include_descriptions(app_db, user_headers):
     client, sessions = app_db
     db = sessions()
     user = db.query(models.User).filter_by(email="learner@example.com").one()
     document = models.Document(owner_id=user.id, filename="notes.pdf", status="processed", topics_source="fallback")
     db.add(document)
     db.flush()
-    db.add(models.Topic(user_id=user.id, document_id=document.id, name="Closures"))
+    db.add(models.Topic(user_id=user.id, document_id=document.id, name="Closures", description="How nested functions retain their surrounding variables."))
     db.commit()
     db.close()
-    monkeypatch.setattr(topics_router, "get_topic_chunk_counts", lambda user_id, document_id=None: {"Closures": 3})
     response = client.get("/topics", headers=user_headers)
     assert response.status_code == 200
     body = response.json()
     assert body["topic_count"] == 1
     assert body["document_count"] == 1
-    assert body["topics"][0]["chunk_count"] == 3
-    assert body["topics"][0]["topics_source"] == "fallback"
+    assert body["topics"][0]["description"].startswith("How nested functions")
+    assert "chunk_count" not in body["topics"][0]
+    assert body["needs_regeneration"] == [{
+        "document_id": document.id,
+        "document_filename": "notes.pdf",
+        "regenerating": False,
+    }]
+    assert "topics_source" not in body["topics"][0]
+
+
+def test_regenerate_topics_archives_old_names_and_reprocesses_owned_pdf(
+    app_db, user_headers, monkeypatch, tmp_path
+):
+    client, sessions = app_db
+    monkeypatch.setattr(ingestion, "UPLOAD_DIR", tmp_path / "raw")
+    pdf = tmp_path / "raw" / "1" / "python.pdf"
+    pdf.parent.mkdir(parents=True)
+    pdf.write_bytes(b"%PDF-1.7 fixture")
+    db = sessions()
+    user = db.query(models.User).filter_by(email="learner@example.com").one()
+    document = models.Document(
+        owner_id=user.id, filename="python.pdf", status="processed", storage_path="1/python.pdf",
+        topics_error="old internal reason",
+    )
+    db.add(document)
+    db.flush()
+    old_topic = models.Topic(user_id=user.id, document_id=document.id, name="first_number")
+    db.add(old_topic)
+    db.commit()
+    document_id = document.id
+    db.close()
+
+    from ingestion import embed_and_store
+
+    calls = []
+    monkeypatch.setattr(embed_and_store, "process_single_file", lambda *args, **kwargs: calls.append((args, kwargs)) or {
+        "topics_source": "llm", "topics_error": None,
+    })
+    response = client.post(f"/documents/{document_id}/regenerate-topics", headers=user_headers)
+    assert response.status_code == 202
+    assert calls and calls[0][1]["document_id"] == document_id
+    db = sessions()
+    old_topic = db.query(models.Topic).filter_by(id=old_topic.id).one()
+    regenerated = db.query(models.Document).filter_by(id=document_id).one()
+    assert old_topic.is_active is False
+    assert regenerated.topics_status == "ready"
+    assert regenerated.topics_error is None
+    db.close()

@@ -1,0 +1,6 @@
+-r requirements.txt
+chromadb==1.5.9
+sentence-transformers==6.3.0
+pytest==9.0.2
+psutil>=5.9
+scikit-learn==1.7.2

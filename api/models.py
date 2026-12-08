@@ -64,6 +64,8 @@ class Document(Base):
     status = Column(String, default="pending")  # pending | processing | processed | failed
     error_message = Column(Text, nullable=True)
     topics_source = Column(String, nullable=True)
+    topics_error = Column(Text, nullable=True)
+    topics_status = Column(String, nullable=False, default="ready")
     uploaded_at = Column(DateTime, default=utcnow)
 
     owner = relationship("User", back_populates="documents")
@@ -97,6 +99,8 @@ class Topic(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     document_id = Column(Integer, ForeignKey("documents.id"), nullable=False, index=True)
     name = Column(String, nullable=False)
+    description = Column(Text, nullable=False, default="")
+    is_active = Column(Boolean, nullable=False, default=True, index=True)
 
     user = relationship("User", back_populates="topics")
     document = relationship("Document", back_populates="topics")
@@ -178,3 +182,13 @@ class QuizAttempt(Base):
     user = relationship("User", back_populates="attempts")
     question = relationship("Question", back_populates="attempts")
     run = relationship("QuizRun", back_populates="attempts")
+
+
+class AbuseCounter(Base):
+    __tablename__ = "abuse_counters"
+    __table_args__ = (UniqueConstraint("scope", "key", "window_start", name="uq_abuse_counter_window"),)
+    id = Column(Integer, primary_key=True)
+    scope = Column(String, nullable=False, index=True)
+    key = Column(String, nullable=False)
+    window_start = Column(DateTime, nullable=False, index=True)
+    count = Column(Integer, nullable=False, default=0)

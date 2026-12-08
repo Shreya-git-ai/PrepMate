@@ -6,6 +6,8 @@ from sqlalchemy.orm import Session
 from api import auth_core as auth, models, schemas
 from api.database import get_db
 from RAG.quiz_generator import generate_quiz
+from api.rate_limits import enforce
+import os
 
 router = APIRouter(prefix="/quiz", tags=["quiz"])
 
@@ -66,6 +68,9 @@ def create_quiz(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user),
 ):
+    enforce(db, "quiz_user", str(current_user.id), int(os.getenv("QUIZ_PER_HOUR_USER", "5")), 3600)
+    enforce(db, "groq_daily", "global", int(os.getenv("GROQ_DAILY_CAP", "500")), 86400,
+            "The demo is at capacity. Please try tomorrow.")
     if req.document_id is not None:
         document = db.query(models.Document).filter(
             models.Document.id == req.document_id,

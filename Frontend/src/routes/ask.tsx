@@ -1,4 +1,4 @@
-﻿import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronUp, Copy, FileText, Send, Sparkles } from "lucide-react";
@@ -7,14 +7,17 @@ import { AnswerMarkdown } from "@/components/answer-markdown";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import * as api from "@/lib/api";
+import { z } from "zod";
 
 export const Route = createFileRoute("/ask")({
+  validateSearch: z.object({ topic: z.string().optional() }),
   head: () => ({ meta: [{ title: "Ask your notes — PrepMate" }] }),
   component: AskPage,
 });
 
 function AskPage() {
-  const [draft, setDraft] = useState("");
+  const { topic } = useSearch({ from: "/ask" });
+  const [draft, setDraft] = useState(() => (topic ? `Explain ${topic} from my notes.` : ""));
   const [expandedCitation, setExpandedCitation] = useState<string | null>(null);
   const [copiedMessage, setCopiedMessage] = useState<number | null>(null);
   const queryClient = useQueryClient();

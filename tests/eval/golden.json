@@ -1,0 +1,22 @@
+[
+  {"question":"What is a variable in Python?","expected_pages":[2],"in_scope":true,"fixture":"python_one_shot.pdf"},
+  {"question":"What type of value does input() return?","expected_pages":[2],"in_scope":true,"fixture":"python_one_shot.pdf"},
+  {"question":"How can text entered by a user be converted to an integer?","expected_pages":[2],"in_scope":true,"fixture":"python_one_shot.pdf"},
+  {"question":"What is a string in Python?","expected_pages":[3],"in_scope":true,"fixture":"python_one_shot.pdf"},
+  {"question":"What does message.upper() do to a string?","expected_pages":[3],"in_scope":true,"fixture":"python_one_shot.pdf"},
+  {"question":"What is the result of 4 + 3 * 2?","expected_pages":[4],"in_scope":true,"fixture":"python_one_shot.pdf"},
+  {"question":"What does the += assignment operator do?","expected_pages":[4],"in_scope":true,"fixture":"python_one_shot.pdf"},
+  {"question":"What values can a comparison produce in Python?","expected_pages":[5],"in_scope":true,"fixture":"python_one_shot.pdf"},
+  {"question":"What does the and operator do when combining conditions?","expected_pages":[5],"in_scope":true,"fixture":"python_one_shot.pdf"},
+  {"question":"Which branch runs when age is 20 in the shown conditional?","expected_pages":[6],"in_scope":true,"fixture":"python_one_shot.pdf"},
+  {"question":"When does a while loop continue repeating?","expected_pages":[7],"in_scope":true,"fixture":"python_one_shot.pdf"},
+  {"question":"What is printed by iterating over items with the shown for loop?","expected_pages":[7],"in_scope":true,"fixture":"python_one_shot.pdf"},
+  {"question":"Are Python lists mutable, and where does indexing begin?","expected_pages":[8],"in_scope":true,"fixture":"python_one_shot.pdf"},
+  {"question":"What does scores.append(100) do?","expected_pages":[8],"in_scope":true,"fixture":"python_one_shot.pdf"},
+  {"question":"Can the elements of a tuple be changed after creation?","expected_pages":[9],"in_scope":true,"fixture":"python_one_shot.pdf"},
+  {"question":"How do Python decorators manage concurrent web requests?","expected_pages":[],"in_scope":false,"fixture":"python_one_shot.pdf"},
+  {"question":"What is the time complexity of Python's dictionary lookup?","expected_pages":[],"in_scope":false,"fixture":"python_one_shot.pdf"},
+  {"question":"How does Python's garbage collector use reference counting?","expected_pages":[],"in_scope":false,"fixture":"python_one_shot.pdf"},
+  {"question":"What does asyncio.gather do with coroutines?","expected_pages":[],"in_scope":false,"fixture":"python_one_shot.pdf"},
+  {"question":"How do generators differ from iterators in advanced Python?","expected_pages":[],"in_scope":false,"fixture":"python_one_shot.pdf"}
+]

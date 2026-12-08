@@ -45,7 +45,6 @@ class DocumentOut(BaseModel):
     filename: str
     status: str
     error_message: Optional[str] = None
-    topics_source: Optional[str] = None
     uploaded_at: datetime
 
 
@@ -53,7 +52,7 @@ class DocumentOut(BaseModel):
 
 class QuestionRequest(BaseModel):
     question: str
-    n_results: int = 3
+    n_results: int = 5
     document_id: Optional[int] = None
 
 
@@ -84,19 +83,25 @@ class ChatMessageOut(BaseModel):
 class TopicOut(BaseModel):
     id: int
     name: str
+    description: str
     document_id: int
     document_filename: str
-    topics_source: Optional[str] = None
-    chunk_count: int
     mastery_score: float
     raw_accuracy: float
     total_attempts: int
+
+
+class TopicRecoveryOut(BaseModel):
+    document_id: int
+    document_filename: str
+    regenerating: bool = False
 
 
 class TopicsResponse(BaseModel):
     topic_count: int
     document_count: int
     topics: list[TopicOut]
+    needs_regeneration: list[TopicRecoveryOut] = Field(default_factory=list)
 
 
 class RevisionBullet(BaseModel):

@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Check, Clock, Sparkles, X } from "lucide-react";
+import { Check, Clock, Search, Sparkles, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -18,6 +18,9 @@ export const Route = createFileRoute("/quiz")({
 function QuizPage() {
   const { topic, quiz_id: quizId } = useSearch({ from: "/quiz" });
   const navigate = useNavigate();
+  const [topicSearch, setTopicSearch] = useState("");
+  const [selectedTopic, setSelectedTopic] = useState("");
+  const [questionCount, setQuestionCount] = useState(5);
   const topicsQuery = useQuery({
     queryKey: ["topics"],
     queryFn: () => api.getTopics(),
@@ -33,8 +36,13 @@ function QuizPage() {
     queryFn: () => api.getQuiz(quizId as number),
     enabled: !!quizId,
   });
+  const masteryQuery = useQuery({
+    queryKey: ["mastery", "all"],
+    queryFn: api.getAllMastery,
+    enabled: !topic && !quizId,
+  });
   const generatedQuiz = useMutation({
-    mutationFn: (selectedTopic: string) => api.generateQuiz(selectedTopic, 5),
+    mutationFn: ({ name, count }: { name: string; count: number }) => api.generateQuiz(name, count),
     onSuccess: (quiz) =>
       navigate({ to: "/quiz", search: { topic: undefined, quiz_id: quiz.id }, replace: true }),
   });
@@ -42,9 +50,9 @@ function QuizPage() {
   useEffect(() => {
     if (topic && autoStartTopic.current !== topic && !generatedQuiz.isPending) {
       autoStartTopic.current = topic;
-      generatedQuiz.mutate(topic);
+      generatedQuiz.mutate({ name: topic, count: questionCount });
     }
-  }, [topic, generatedQuiz]);
+  }, [topic, generatedQuiz, questionCount]);
 
   const quiz = quizQuery.data;
   const [runId, setRunId] = useState<number | null>(null);
@@ -88,11 +96,39 @@ function QuizPage() {
   if (!topic && !quizId) {
     const topics = topicsQuery.data?.topics ?? [];
     const history = historyQuery.data ?? [];
+    const mastery = masteryQuery.data ?? [];
+    const filteredTopics = topics.filter((item) =>
+      item.name.toLowerCase().includes(topicSearch.toLowerCase()),
+    );
+    const selectQuizTopic = (name: string) => setSelectedTopic(name);
     return (
-      <AppShell title="Choose a quiz" subtitle="Pick a topic or reopen one of your saved quizzes.">
-        <div className="mx-auto grid max-w-3xl gap-6">
-          <section className="rounded-3xl bg-card p-6 shadow-soft">
-            <h2 className="font-bold">Start from a topic</h2>
+      <AppShell
+        title="Choose a quiz"
+        subtitle="Pick a topic or reopen one of your saved quizzes."
+        action={
+          <Button
+            className="hidden rounded-xl font-semibold sm:inline-flex"
+            onClick={() => document.getElementById("quiz-topic-search")?.focus()}
+          >
+            <Sparkles className="mr-2 size-4" /> Generate custom quiz
+          </Button>
+        }
+      >
+        <div className="quiz-dashboard mx-auto grid max-w-6xl gap-5">
+          <section className="quiz-topic-panel rounded-3xl bg-card p-6 shadow-soft">
+            <h2 className="text-lg font-bold">Start from a topic</h2>
+            <label
+              htmlFor="quiz-topic-search"
+              className="quiz-topic-search mt-4 flex items-center gap-2 rounded-xl border border-border bg-background px-3"
+            >
+              <Search className="size-4 shrink-0 text-muted-foreground" />
+              <input
+                id="quiz-topic-search"
+                value={topicSearch}
+                onChange={(event) => setTopicSearch(event.target.value)}
+                placeholder="Search topics…"
+              />
+            </label>
             {topicsQuery.isPending ? (
               <p className="mt-3 text-sm text-muted-foreground">Loading topics…</p>
             ) : topics.length === 0 ? (
@@ -100,24 +136,75 @@ function QuizPage() {
                 Upload and process a PDF to create your topic list.
               </p>
             ) : (
-              <div className="mt-4 flex flex-wrap gap-2">
-                {topics.map((item) => (
-                  <Button
-                    key={item.id}
-                    variant="secondary"
-                    onClick={() =>
-                      navigate({ to: "/quiz", search: { topic: item.name, quiz_id: undefined } })
-                    }
-                  >
-                    <Sparkles className="size-4" />
-                    {item.name}
-                  </Button>
-                ))}
+              <div className="quiz-topic-chips mt-3">
+                {filteredTopics.map((item) => {
+                  const topicMastery = mastery.find((entry) => entry.topic === item.name);
+                  const score = Math.round(
+                    (topicMastery?.mastery_score ?? item.mastery_score) * 100,
+                  );
+                  const weak = score < 60;
+                  return (
+                    <button
+                      key={item.id}
+                      className={`quiz-topic-chip ${selectedTopic === item.name ? "is-selected" : ""}`}
+                      onClick={() => selectQuizTopic(item.name)}
+                    >
+                      <span>{item.name}</span>
+                      <span className="quiz-topic-score">
+                        {score}%{weak && <em>Weak</em>}
+                      </span>
+                    </button>
+                  );
+                })}
+                {filteredTopics.length === 0 && (
+                  <p className="text-sm text-muted-foreground">No topics match that search.</p>
+                )}
               </div>
             )}
+            <div className="quiz-settings-row">
+              <span>Quiz settings</span>
+              <span>Questions</span>
+              <div className="quiz-count-picker" aria-label="Number of questions">
+                {[5, 10, 15].map((count) => (
+                  <button
+                    key={count}
+                    type="button"
+                    className={questionCount === count ? "is-active" : ""}
+                    onClick={() => setQuestionCount(count)}
+                  >
+                    {count}
+                  </button>
+                ))}
+              </div>
+              <span className="quiz-settings-note">Questions per quiz</span>
+            </div>
+            <div className="quiz-topic-footer">
+              <p>
+                {selectedTopic
+                  ? `Ready to practice ${selectedTopic}`
+                  : "Select a topic to build your quiz"}
+              </p>
+              <Button
+                disabled={!selectedTopic || generatedQuiz.isPending}
+                onClick={() =>
+                  selectedTopic &&
+                  generatedQuiz.mutate({ name: selectedTopic, count: questionCount })
+                }
+              >
+                <Sparkles className="mr-2 size-4" />
+                {generatedQuiz.isPending ? "Building quiz…" : "Generate quiz"}
+              </Button>
+            </div>
+            {generatedQuiz.isError && (
+              <p className="mt-3 text-sm text-destructive">
+                {generatedQuiz.error instanceof api.ApiError
+                  ? generatedQuiz.error.message
+                  : "Quiz generation failed. Please try again."}
+              </p>
+            )}
           </section>
-          <section className="rounded-3xl bg-card p-6 shadow-soft">
-            <h2 className="font-bold">Saved quizzes</h2>
+          <section className="quiz-saved-panel rounded-3xl bg-card p-5 shadow-soft sm:p-6">
+            <h2 className="text-lg font-bold">Saved quizzes</h2>
             {historyQuery.isPending ? (
               <p className="mt-3 text-sm text-muted-foreground">Loading saved quizzes…</p>
             ) : history.length === 0 ? (
@@ -125,24 +212,40 @@ function QuizPage() {
                 Your generated quizzes will be saved here for retakes.
               </p>
             ) : (
-              <div className="mt-3 divide-y divide-border">
-                {history.map((item) => (
-                  <div key={item.id} className="flex items-center gap-3 py-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold">{item.topic}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {item.question_count} questions ·{" "}
-                        {new Date(item.created_at).toLocaleDateString()}
-                      </p>
-                    </div>
-                    <Button
-                      variant="secondary"
-                      onClick={() =>
-                        navigate({ to: "/quiz", search: { topic: undefined, quiz_id: item.id } })
-                      }
-                    >
-                      Retake
-                    </Button>
+              <div className="quiz-table-wrap mt-4">
+                <div className="quiz-table-head">
+                  <span>MCQ set</span>
+                  <span>Topic</span>
+                  <span>Questions</span>
+                  <span>Created</span>
+                  <span>Actions</span>
+                </div>
+                {history.map((item, index) => (
+                  <div key={item.id} className="quiz-table-row">
+                    <span className="quiz-set-name">
+                      <i className="quiz-row-dot" />
+                      {item.topic}
+                    </span>
+                    <span>
+                      <em className={`quiz-category-pill quiz-category-${index % 3}`}>
+                        {item.topic}
+                      </em>
+                    </span>
+                    <span>{item.question_count} Qs</span>
+                    <span className="quiz-created-date">
+                      {new Date(item.created_at).toLocaleDateString()}
+                    </span>
+                    <span className="quiz-row-actions">
+                      <Button
+                        size="sm"
+                        className="rounded-lg"
+                        onClick={() =>
+                          navigate({ to: "/quiz", search: { topic: undefined, quiz_id: item.id } })
+                        }
+                      >
+                        Retake
+                      </Button>
+                    </span>
                   </div>
                 ))}
               </div>

@@ -1,7 +1,8 @@
 venv/
 __pycache__/
 *.pyc
-vectorstore/
+vectorstore/*
+!vectorstore/*.py
 .env
 venv312/
 *.db
@@ -12,7 +13,8 @@ data/raw/*.pdf
 .pytest_cache/
 
 data/raw/
-vectorstore/
+vectorstore/*
+!vectorstore/*.py
 *.db
 
 .pytest_tmp*/
