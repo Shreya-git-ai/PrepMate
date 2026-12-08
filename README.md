@@ -1,14 +1,29 @@
 # PrepMate
 
-PrepMate is an AI study assistant that turns a learner's PDFs into searchable study material, grounded Q&A, topic quizzes, revision notes, and mastery tracking. Retrieval is scoped to the authenticated user and can be narrowed to a document or topic.
+PrepMate turns PDFs into searchable study material, grounded Q&A, topic quizzes, revision notes, and mastery tracking. Retrieval is scoped to the authenticated user and can be narrowed to a document or topic.
 
 ## Architecture
 
-- FastAPI and PostgreSQL store accounts, documents, topics, chats, quizzes, attempts, and mastery history.
+- FastAPI and PostgreSQL store accounts, documents, topics, chats, quizzes, attempts, rate counters, and mastery history.
 - Alembic manages schema migrations; the app does not create tables at startup.
-- ChromaDB stores page chunks and embeddings tagged with user, document, and topic metadata.
-- Sentence Transformers and PyPDF handle embeddings and PDF extraction; Groq generates answers, quizzes, revision notes, and topic taxonomies.
+- ChromaDB is the local vector store; Neon Postgres with pgvector is the persistent production vector store.
+- FastEmbed (ONNX) and PyPDF handle embeddings and extraction; Groq generates answers, quizzes, revision notes, and topic taxonomies.
 - React and TanStack Router provide the authenticated frontend.
+
+```mermaid
+flowchart LR
+  Browser[Vercel React app] -->|HTTPS, CORS| API[Render FastAPI, one worker]
+  API --> Neon[(Neon Postgres + pgvector)]
+  API --> Embed[FastEmbed ONNX, 384D]
+  API --> Groq[Groq generation API]
+```
+
+## Features
+
+- User-scoped PDF ingestion, grounded Q&A, quizzes, revision notes, and mastery tracking.
+- 384-dimensional normalized MiniLM embeddings with cosine similarity in both vector backends.
+- Local Chroma workflow and hosted Neon pgvector workflow.
+- Sample notes demo, upload limits, rate limits, readiness checks, and lazy model warm-up.
 
 ## Windows quickstart
 
@@ -20,7 +35,7 @@ From PowerShell at the repository root, run:
 .\scripts\dev_setup.ps1
 ```
 
-The script creates and activates `.\venv`, installs Python dependencies, creates `.env` from `.env.example` only when `.env` is missing, checks the configured PostgreSQL connection, and applies migrations. It never prints database credentials. Set `DATABASE_URL`, a long random `SECRET_KEY`, and `GROQ_API_KEY` in `.env` before starting the app. Do not replace an existing `.env` with the example.
+The script creates and activates ` .\venv`, installs local/test dependencies from `requirements-dev.txt`, creates `.env` from `.env.example` only when `.env` is missing, checks the configured PostgreSQL connection, and applies migrations. It never prints database credentials. Set `DATABASE_URL`, a long random `SECRET_KEY`, and `GROQ_API_KEY` in `.env` before starting the app. Do not replace an existing `.env` with the example.
 
 If the setup script reports a database login, missing database, or server error, fix `DATABASE_URL` and rerun it. Use the password configured for your local `postgres` role; do not guess or use the example password. If it contains URL-reserved characters, percent-encode them in the connection URL.
 
@@ -55,6 +70,8 @@ In this workstation check, `npm run dev` selected port `8080`; the API CORS list
 | Variable | Purpose | Default/example |
 | --- | --- | --- |
 | `DATABASE_URL` | PostgreSQL connection URL | `postgresql://postgres:<password>@localhost:5432/prepmate` |
+| `ALEMBIC_DATABASE_URL` | Direct database URL used only for migrations | Falls back to `DATABASE_URL` |
+| `ENV` | Enables production startup checks | `development` |
 | `SECRET_KEY` | JWT signing secret | Replace with a long random value |
 | `ALGORITHM` | JWT signing algorithm | `HS256` |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Access token lifetime | `30` |
@@ -66,8 +83,15 @@ In this workstation check, `npm run dev` selected port `8080`; the API CORS list
 | `ASK_MIN_SIMILARITY` | Minimum cosine similarity for Q&A when more than five scoped chunks exist | `0.30` |
 | `ASK_MAX_TOKENS` | Maximum generated answer length | `1200` |
 | `ASK_DEBUG` | Log query, scope, retrieved IDs/similarities, and decision (never chunk text) | `0` |
-| `MAX_UPLOAD_SIZE_MB` | Upload size limit | `20` |
-| `FRONTEND_URL` | Additional allowed frontend origin | `http://localhost:5173` |
+| `MAX_PDF_MB` | PDF upload size limit | `5` |
+| `MAX_PDF_PAGES` | PDF page limit | `40` |
+| `VECTOR_BACKEND` | `chroma` or `pgvector` | `chroma` |
+| `EMBEDDING_BACKEND` | `fastembed` or dev-only `sentence_transformers` | `fastembed` |
+| `CORS_ORIGINS` | Comma-separated exact browser origins | Local Vite origin |
+| `VITE_API_BASE_URL` | Public API URL used by the Vercel frontend | Set in Vercel |
+| `GROQ_DAILY_CAP` | Shared daily generation cap | `500` |
+| `LOGIN_PER_MIN_IP` / `SIGNUP_PER_HOUR_IP` | Auth limits per forwarded client IP | `5` / `3` |
+| `UPLOADS_PER_HOUR_USER` / `ASK_PER_MIN_USER` / `QUIZ_PER_HOUR_USER` | User action limits | `3` / `10` / `5` |
 
 ## Tests and checks
 
@@ -91,6 +115,12 @@ npm run build
 ```
 
 GitHub Actions runs the backend suite and frontend lint/type checks on pushes and pull requests.
+
+### Evaluation
+
+Run `python scripts/eval.py` with a configured database, Groq key, and indexed sample documents. The script prints an `ASK` section with retrieval metrics per evaluation case and a `QUIZ` section with validation counts to stdout.
+
+For hosted deployment, follow [DEPLOY.md](DEPLOY.md). Apply schema changes separately with `alembic upgrade head` using `ALEMBIC_DATABASE_URL`; the API never runs migrations on startup.
 ### Rebuilding the Q&A index
 
 New Chroma collections use cosine distance (`hnsw:space=cosine`), and Q&A similarity is `1 - distance`. Existing collections cannot change their distance metric in place. `python scripts/reindex_chroma.py` reports existing, legacy, and rebuildable chunk counts without changing data. Review those counts, then run `python scripts/reindex_chroma.py --apply` to rebuild from stored PDFs and Postgres topics. This re-embeds all eligible PDFs and removes legacy chunks that lack ownership metadata. Use `python scripts/calibrate_ask.py` to inspect best cosine scores for representative questions on an owned processed library before adjusting `ASK_MIN_SIMILARITY`.

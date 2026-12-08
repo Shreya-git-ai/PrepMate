@@ -3,10 +3,8 @@
 import json
 import logging
 import re
-from functools import lru_cache
 
 import numpy as np
-from sentence_transformers import util
 
 from RAG.config import groq_client, model_name
 from RAG.prompts import TOPIC_SYSTEM_PROMPT
@@ -30,13 +28,6 @@ TOPIC_NOUNS = {
     "slicing", "statements", "strings", "structures", "trees", "tuples", "types", "values", "variables",
     "comprehensions", "exceptions", "modules", "recursion",
 }
-
-
-@lru_cache(maxsize=1)
-def _get_embed_model():
-    from sentence_transformers import SentenceTransformer
-
-    return SentenceTransformer("all-MiniLM-L6-V2")
 
 
 def _topic_documents(chunks):
@@ -171,11 +162,11 @@ def _assign_topics(chunks, taxonomy, top_k):
 
 
 def _similarity_assignments(texts, taxonomy, threshold=FALLBACK_MIN_SIMILARITY):
-    model = _get_embed_model()
+    from embeddings import embed_texts
     descriptions = [f"{topic['name']}: {topic['description']}" for topic in taxonomy]
-    topic_vectors = model.encode(descriptions, convert_to_tensor=True)
-    chunk_vectors = model.encode(texts, convert_to_tensor=True, show_progress_bar=False)
-    all_scores = util.cos_sim(chunk_vectors, topic_vectors)
+    topic_vectors = embed_texts(descriptions)
+    chunk_vectors = embed_texts(texts)
+    all_scores = chunk_vectors @ topic_vectors.T
     assignments = []
     for scores in all_scores:
         selected = [int(i) for i, score in enumerate(scores) if float(score) >= threshold]

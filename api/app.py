@@ -13,6 +13,8 @@ import logging
 import threading
 import time
 from contextlib import asynccontextmanager
+from fastapi import HTTPException
+from sqlalchemy import text
 
 from fastapi import FastAPI  # type: ignore[reportMissingImports]
 from fastapi.middleware.cors import CORSMiddleware  # type: ignore[reportMissingImports]
@@ -22,6 +24,12 @@ from api.routers import auth, ingestion, qna, quiz, mastery, topics, revision
 
 @asynccontextmanager
 async def lifespan(_app):
+    if os.getenv("ENV", "development").lower() == "production":
+        secret = os.getenv("SECRET_KEY", "")
+        if not secret or secret.lower() in {"secret", "changeme", "replace-with-a-long-random-secret", "your-secret-key"}:
+            raise RuntimeError("SECRET_KEY must be set to a non-default value in production")
+    if os.getenv("ENV", "development").lower() == "production":
+        threading.Thread(target=_warm_embeddings, daemon=True, name="embedding-warmup").start()
     logging.getLogger(__name__).info("Groq API key status: %s", get_groq_status())
     yield
 
@@ -32,6 +40,14 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+
+def _warm_embeddings():
+    try:
+        from embeddings import embed_query
+        embed_query("warmup")
+    except Exception:
+        logging.getLogger(__name__).exception("Embedding warmup failed")
 
 _GROQ_STATUS_TTL_SECONDS = 60
 _groq_status_lock = threading.Lock()
@@ -69,19 +85,22 @@ def get_groq_status() -> str:
 
 # Frontend (Vite dev server) se requests allow karne ke liye.
 # Production mein FRONTEND_URL .env se aayega (Vercel/Netlify URL).
-FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
+_origins = os.getenv("CORS_ORIGINS", os.getenv("FRONTEND_URL", "http://localhost:5173"))
+CORS_ORIGINS = [origin.strip() for origin in _origins.split(",") if origin.strip()]
+if "*" in CORS_ORIGINS:
+    raise RuntimeError("CORS_ORIGINS cannot contain wildcard when credentials are enabled")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        FRONTEND_URL,
+    allow_origins=list(dict.fromkeys([
+        *CORS_ORIGINS,
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "http://localhost:8080",
         "http://127.0.0.1:8080",
         "http://localhost:8081",
         "http://127.0.0.1:8081",
-    ],
+    ])),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -105,4 +124,15 @@ def home():
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "groq": get_groq_status()}
+    return {"status": "ok"}
+
+
+@app.get("/ready")
+def ready():
+    try:
+        from api.database import engine
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        return {"status": "ready"}
+    except Exception:
+        raise HTTPException(status_code=503, detail="Database is not ready")

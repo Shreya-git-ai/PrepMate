@@ -5,6 +5,8 @@ from api.database import get_db
 from api import models, schemas
 from api import auth_core as auth
 from RAG.generator import generate_answer
+from api.rate_limits import enforce
+import os
 
 router = APIRouter(prefix="/qna", tags=["qna"])
 
@@ -20,6 +22,9 @@ def ask_question(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(auth.get_current_user),
 ):
+    enforce(db, "ask_user", str(current_user.id), int(os.getenv("ASK_PER_MIN_USER", "10")), 60)
+    enforce(db, "groq_daily", "global", int(os.getenv("GROQ_DAILY_CAP", "500")), 86400,
+            "The demo is at capacity. Please try tomorrow.")
     if req.document_id is not None:
         document = db.query(models.Document).filter(
             models.Document.id == req.document_id,

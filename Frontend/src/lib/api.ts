@@ -8,6 +8,11 @@
 const API_BASE_URL = import.meta.env["VITE_API_BASE_URL"] || "http://127.0.0.1:8000";
 
 const TOKEN_KEY = "prepmate_token";
+export const API_BASE = API_BASE_URL;
+
+export async function wakeServer(): Promise<void> {
+  await fetch(`${API_BASE_URL}/health`, { method: "GET", cache: "no-store" });
+}
 
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
@@ -157,6 +162,10 @@ export function uploadDocument(file: File): Promise<Document> {
     // Content-Type jaanbujh ke set nahi kiya -- browser khud
     // multipart boundary ke saath set karega
   });
+}
+
+export function trySampleNotes(): Promise<Document> {
+  return request<Document>("/documents/sample-notes", { method: "POST" });
 }
 
 export function getDocuments(): Promise<Document[]> {

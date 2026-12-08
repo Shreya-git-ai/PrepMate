@@ -182,3 +182,13 @@ class QuizAttempt(Base):
     user = relationship("User", back_populates="attempts")
     question = relationship("Question", back_populates="attempts")
     run = relationship("QuizRun", back_populates="attempts")
+
+
+class AbuseCounter(Base):
+    __tablename__ = "abuse_counters"
+    __table_args__ = (UniqueConstraint("scope", "key", "window_start", name="uq_abuse_counter_window"),)
+    id = Column(Integer, primary_key=True)
+    scope = Column(String, nullable=False, index=True)
+    key = Column(String, nullable=False)
+    window_start = Column(DateTime, nullable=False, index=True)
+    count = Column(Integer, nullable=False, default=0)

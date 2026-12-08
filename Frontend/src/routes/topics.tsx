@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertCircle, Clock3, FileText, LoaderCircle } from "lucide-react";
 
 import { AppShell } from "@/components/app-shell";
 import { TopicList } from "@/components/topic-list";
@@ -41,25 +42,60 @@ function TopicsPage() {
         </Button>
       }
     >
-      <div className="mx-auto flex max-w-3xl flex-col gap-4">
-        {needsRegeneration.map((document) => (
-          <div
-            key={document.document_id}
-            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4"
-          >
-            <div>
-              <p className="font-semibold">We couldn’t organize this document into topics yet.</p>
-              <p className="mt-1 text-sm text-muted-foreground">{document.document_filename}</p>
+      <div className="topics-dashboard mx-auto flex max-w-4xl flex-col gap-4">
+        {needsRegeneration.length > 0 && (
+          <section className="topics-pending-panel rounded-2xl bg-card p-4 shadow-soft">
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold">Pending topic extraction</h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  A few files still need topic organization.
+                </p>
+              </div>
+              <span className="topics-pending-count">{needsRegeneration.length}</span>
             </div>
-            <Button
-              variant="secondary"
-              disabled={document.regenerating || regenerateMutation.isPending}
-              onClick={() => regenerateMutation.mutate(document.document_id)}
-            >
-              {document.regenerating ? "Trying again…" : "Try again"}
-            </Button>
-          </div>
-        ))}
+            <div className="topics-pending-list">
+              {needsRegeneration.map((document) => (
+                <div key={document.document_id} className="topics-pending-row">
+                  <div className="topics-pending-file">
+                    <span className="topics-file-icon">
+                      <FileText className="size-4" />
+                    </span>
+                    <span className="truncate">{document.document_filename}</span>
+                  </div>
+                  <div className="topics-pending-status">
+                    {document.regenerating ? (
+                      <LoaderCircle className="size-4 animate-spin" />
+                    ) : (
+                      <AlertCircle className="size-4" />
+                    )}
+                    <span>
+                      {document.regenerating
+                        ? "Extraction in progress"
+                        : "Topic extraction needs attention"}
+                    </span>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full"
+                    disabled={document.regenerating || regenerateMutation.isPending}
+                    onClick={() => regenerateMutation.mutate(document.document_id)}
+                  >
+                    {document.regenerating ? (
+                      <>
+                        <Clock3 className="mr-1 size-3.5" />
+                        Working…
+                      </>
+                    ) : (
+                      "Try again"
+                    )}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
         {regenerateMutation.isError && (
           <p role="status" className="text-sm text-muted-foreground">
             We couldn’t refresh topics just now. Please try again.
@@ -75,7 +111,7 @@ function TopicsPage() {
           !topicsQuery.isError &&
           topics.length === 0 &&
           needsRegeneration.length === 0 && (
-            <p className="rounded-2xl bg-card p-6 text-sm text-muted-foreground">
+            <p className="topics-empty-state rounded-2xl bg-card p-6 text-sm text-muted-foreground">
               Topics will appear after a PDF finishes processing.
             </p>
           )}

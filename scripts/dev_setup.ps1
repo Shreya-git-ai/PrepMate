@@ -14,7 +14,7 @@ if (-not $env:VIRTUAL_ENV -or [System.IO.Path]::GetFullPath($env:VIRTUAL_ENV) -n
 $pythonVersion = python -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
 if ($LASTEXITCODE -ne 0) { throw "Could not run Python from .\venv" }
 if ($pythonVersion -ne "3.12") { throw "Python 3.12 is required in .\venv; found $pythonVersion" }
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed" }
 
 if (-not (Test-Path ".env")) {

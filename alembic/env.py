@@ -1,4 +1,5 @@
 from logging.config import fileConfig
+import os
 
 from sqlalchemy import create_engine, pool
 from alembic import context
@@ -13,11 +14,13 @@ if config.config_file_name is not None:
 
 # Alembic ko tumhare SQLAlchemy models ka metadata do
 target_metadata = Base.metadata
+MIGRATION_URL = os.getenv("ALEMBIC_DATABASE_URL", DATABASE_URL).replace("postgres://", "postgresql://", 1)
+config.set_main_option("sqlalchemy.url", MIGRATION_URL.replace("%", "%%"))
 
 
 def run_migrations_offline() -> None:
     context.configure(
-        url=DATABASE_URL,
+        url=MIGRATION_URL,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -29,7 +32,7 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     connectable = create_engine(
-        DATABASE_URL,
+        MIGRATION_URL,
         poolclass=pool.NullPool,
     )
 
