@@ -76,11 +76,13 @@ def search_chunks(query, user_id, limit, document_id=None, topic=None, source_fi
         from sqlalchemy import text
         from api.database import engine
         clauses = ["user_id=:u"]
+        from embeddings import embed_query
+        vector = embed_query(query)
         params = {"u": user_id, "v": "[" + ",".join(map(str, vector.tolist())) + "]"}
         if document_id is not None:
             clauses.append("document_id=:d"); params["d"] = document_id
         if topic is not None:
-            clauses.append("(',' || topic || ',') LIKE :topic"); params["topic"] = "% ," + topic + ",%".replace(" ", "")
+            clauses.append("(',' || topic || ',') LIKE :topic"); params["topic"] = "%," + topic + ",%"
         where = " AND ".join(clauses)
         with engine.connect() as conn:
             count = conn.execute(text(f"SELECT count(*) FROM document_chunks WHERE {where}"), params).scalar() or 0
