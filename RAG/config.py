@@ -30,7 +30,13 @@ def groq_client():
         raise ModelConfigurationError("GROQ_API_KEY is not configured")
     from groq import Groq
 
-    return Groq(api_key=api_key)
+    timeout = float(os.getenv("GROQ_TIMEOUT_SECONDS", "45"))
+    retries = int(os.getenv("GROQ_MAX_RETRIES", "1"))
+    if not 1 <= timeout <= 180:
+        raise ValueError("GROQ_TIMEOUT_SECONDS must be between 1 and 180")
+    if not 0 <= retries <= 5:
+        raise ValueError("GROQ_MAX_RETRIES must be between 0 and 5")
+    return Groq(api_key=api_key, timeout=timeout, max_retries=retries)
 
 
 def check_configured_models():

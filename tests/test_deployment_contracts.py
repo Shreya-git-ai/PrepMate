@@ -89,6 +89,101 @@ def test_production_cors_requires_and_limits_origins():
     assert "http://localhost:5173" not in origins
 
 
+def test_database_target_comparison_accepts_neon_pooled_and_direct_hosts():
+    from api.deployment_config import database_targets_match
+
+    assert database_targets_match(
+        "postgresql://role:secret@ep-calm-123-pooler.us-east-1.aws.neon.tech/prepmate",
+        "postgresql://role:other@ep-calm-123.us-east-1.aws.neon.tech/prepmate",
+    )
+    assert not database_targets_match(
+        "postgresql://role:secret@ep-calm-123-pooler.us-east-1.aws.neon.tech/prepmate",
+        "postgresql://role:other@ep-other.us-east-1.aws.neon.tech/prepmate",
+    )
+
+
+def test_production_environment_requires_explicit_database_target_and_matching_urls():
+    from api.deployment_config import validate_production_environment
+
+    env = {
+        "DATABASE_URL": "postgresql://role:secret@ep-calm-pooler.region.aws.neon.tech/prepmate",
+        "ALEMBIC_DATABASE_URL": "postgresql://role:other@ep-calm.region.aws.neon.tech/prepmate",
+        "DATABASE_TARGET_ID": "neon-project/production",
+        "SECRET_KEY": "x" * 40,
+        "GROQ_API_KEY": "private-key",
+        "CORS_ORIGINS": "https://prepmate.example",
+        "VECTOR_BACKEND": "pgvector",
+        "EMBEDDING_BACKEND": "fastembed",
+    }
+    assert len(validate_production_environment(env)) == 3
+    env["ALEMBIC_DATABASE_URL"] = "postgresql://role:other@other-host.region.aws.neon.tech/prepmate"
+    with pytest.raises(ValueError, match="same PostgreSQL database"):
+        validate_production_environment(env)
+    del env["DATABASE_TARGET_ID"]
+    with pytest.raises(ValueError, match="DATABASE_TARGET_ID"):
+        validate_production_environment(env)
+
+
+def test_preflight_refuses_wrong_target_before_database_import():
+    env = os.environ.copy()
+    env.update(ENV="production", DATABASE_TARGET_ID="known-target")
+    result = subprocess.run(
+        [sys.executable, "scripts/production_preflight.py", "--expected-target", "different-target"],
+        env=env, capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode == 2
+    assert "refusing to connect" in result.stdout
+
+
+def test_smoke_refuses_wrong_target_without_sending_requests():
+    env = os.environ.copy()
+    env.update(ENV="production", DATABASE_TARGET_ID="known-target")
+    result = subprocess.run(
+        [sys.executable, "scripts/live_smoke.py", "--api", "https://api.example.test",
+         "--expected-target", "different-target"],
+        env=env, capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode == 2
+    assert "no requests sent" in result.stdout
+
+
+def test_schema_gaps_detects_missing_required_tables_and_columns():
+    from api.deployment_config import schema_gaps
+
+    class Inspector:
+        def get_table_names(self):
+            return ["users"]
+        def get_columns(self, table):
+            assert table == "users"
+            return [{"name": "id"}]
+
+    missing_tables, missing_columns = schema_gaps(
+        {"users": {"id", "email"}, "documents": {"id"}}, Inspector()
+    )
+    assert missing_tables == ["documents"]
+    assert missing_columns == {"users": ["email"]}
+
+
+def test_groq_client_has_bounded_explicit_timeout_and_retries(monkeypatch):
+    import sys
+    import types
+    import RAG.config as config
+
+    captured = {}
+    class FakeGroq:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+    monkeypatch.setitem(sys.modules, "groq", types.SimpleNamespace(Groq=FakeGroq))
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setenv("GROQ_TIMEOUT_SECONDS", "20")
+    monkeypatch.setenv("GROQ_MAX_RETRIES", "2")
+    config.groq_client.cache_clear()
+    config.groq_client()
+    assert captured["timeout"] == 20
+    assert captured["max_retries"] == 2
+    config.groq_client.cache_clear()
+
+
 def test_sample_notes_endpoint_uses_upload_pipeline(app_db, user_headers, monkeypatch, tmp_path):
     from api.routers import ingestion
 

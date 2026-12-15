@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from contextlib import asynccontextmanager
 from fastapi import HTTPException
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 from fastapi import FastAPI  # type: ignore[reportMissingImports]
 from fastapi.middleware.cors import CORSMiddleware  # type: ignore[reportMissingImports]
@@ -28,9 +28,11 @@ logging.basicConfig(level=logging.INFO)
 @asynccontextmanager
 async def lifespan(_app):
     if os.getenv("ENV", "development").lower() == "production":
-        secret = os.getenv("SECRET_KEY", "")
-        if not secret or secret.lower() in {"secret", "changeme", "replace-with-a-long-random-secret", "your-secret-key"}:
-            raise RuntimeError("SECRET_KEY must be set to a non-default value in production")
+        from api.deployment_config import validate_production_environment
+        try:
+            validate_production_environment()
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
     if os.getenv("ENV", "development").lower() == "production":
         threading.Thread(target=_warm_embeddings, daemon=True, name="embedding-warmup").start()
         from RAG.config import check_configured_models
@@ -165,7 +167,23 @@ def _check_database_schema(connection):
     actual_heads = MigrationContext.configure(connection).get_current_heads()
     _require_matching_migration_heads(actual_heads, expected_heads)
 
-    if os.getenv("VECTOR_BACKEND", "chroma").lower() == "pgvector":
+    from api.database import Base
+    from api import models  # register all model tables on Base
+    from api.deployment_config import schema_gaps
+    required_columns = {name: {column.name for column in table.columns}
+                        for name, table in Base.metadata.tables.items()}
+    required_columns["document_chunks"] = {
+        "id", "user_id", "document_id", "page", "heading", "topic", "content", "embedding",
+        "parent_section", "section_path", "content_type", "chunk_index",
+    }
+    absent, absent_columns = schema_gaps(required_columns, inspect(connection))
+    if absent or absent_columns:
+        raise RuntimeError("Database schema is missing application tables or columns")
+
+    vector_backend = os.getenv("VECTOR_BACKEND", "chroma").lower()
+    if vector_backend not in {"chroma", "pgvector"}:
+        raise RuntimeError("VECTOR_BACKEND must be chroma or pgvector")
+    if vector_backend == "pgvector":
         extension = connection.execute(
             text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
         ).first()
