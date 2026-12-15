@@ -24,12 +24,26 @@ def topic_mastery(db: Session, user_id: int, topic: str) -> schemas.TopicMastery
     recent = attempts[: len(weights)]
     weight_total = sum(weights)
     weighted = sum(weight for attempt, weight in zip(recent, weights) if attempt.is_correct)
+    # Four neutral pseudo-attempts keep a single lucky answer from appearing as
+    # mastery while allowing sustained recent performance to move the score.
+    mastery_score = (2.0 + weighted) / (4.0 + weight_total)
+    if total == 0:
+        mastery_state = "not_started"
+    elif total < 3 or mastery_score < 0.6:
+        mastery_state = "learning"
+    elif mastery_score < 0.8:
+        mastery_state = "improving"
+    elif total < 8 or mastery_score < 0.9:
+        mastery_state = "strong"
+    else:
+        mastery_state = "mastered"
     return schemas.TopicMastery(
         topic=topic,
         total_attempts=total,
         correct=correct,
-        mastery_score=round(weighted / weight_total, 3) if weight_total else 0.0,
+        mastery_score=round(mastery_score, 3) if total else 0.0,
         raw_accuracy=round(correct / total, 3) if total else 0.0,
+        mastery_state=mastery_state,
     )
 
 
@@ -74,7 +88,7 @@ def get_weak_topics(
     return [
         item.topic
         for item in get_all_mastery(db=db, current_user=current_user)
-        if item.mastery_score < threshold and item.total_attempts >= min_attempts
+        if item.raw_accuracy < threshold and item.total_attempts >= min_attempts
     ]
 
 

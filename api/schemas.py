@@ -7,7 +7,7 @@ Naming convention:
 """
 
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, EmailStr, ConfigDict, Field
 
@@ -87,8 +87,17 @@ class TopicOut(BaseModel):
     document_id: int
     document_filename: str
     mastery_score: float
+    mastery_state: str
     raw_accuracy: float
     total_attempts: int
+    parent_topic_id: Optional[int] = None
+    learning_objectives: list[str] = Field(default_factory=list)
+    difficulty: Optional[str] = None
+    confidence_score: float = 0.0
+    source_document_ids: list[int] = Field(default_factory=list)
+    supporting_chunk_ids: list[str] = Field(default_factory=list)
+    supporting_pages: list[int] = Field(default_factory=list)
+    subtopics: list[str] = Field(default_factory=list)
 
 
 class TopicRecoveryOut(BaseModel):
@@ -130,6 +139,7 @@ class QuizGenerateRequest(BaseModel):
     topic: str
     num_questions: int = 5
     document_id: Optional[int] = None
+    difficulty: Literal["easy", "medium", "hard"] = "medium"
 
 
 class QuestionOut(BaseModel):
@@ -196,4 +206,5 @@ class TopicMastery(BaseModel):
     total_attempts: int
     correct: int
     mastery_score: float
+    mastery_state: str
     raw_accuracy: float

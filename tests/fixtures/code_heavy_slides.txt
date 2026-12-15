@@ -1,0 +1,11 @@
+Control Flow
+Conditional statements execute a block when a condition is true. An if branch may have an else branch when its condition is false.
+
+Type Conversion
+The int() and float() functions convert values between numeric types. Conversion can fail when the input string does not contain a number.
+
+Operator Precedence
+Multiplication has higher precedence than addition. Parentheses make evaluation order explicit in an expression.
+
+Functions
+A function definition uses parameters as inputs. The return statement sends a result back to the caller.

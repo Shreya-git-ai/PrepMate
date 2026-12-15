@@ -53,6 +53,26 @@ def test_upload_is_queued_and_user_scoped(app_db, user_headers, monkeypatch, tmp
     db.close()
 
 
+def test_new_upload_preserves_existing_revision_notes(app_db, user_headers, monkeypatch, tmp_path):
+    client, sessions = app_db
+    monkeypatch.setattr(ingestion, "UPLOAD_DIR", tmp_path / "raw")
+    monkeypatch.setattr(ingestion, "process_single_file", lambda *args, **kwargs: {
+        "chunk_count": 1, "topics_source": "llm", "topics_error": None,
+    })
+    db = sessions()
+    user = db.query(models.User).filter_by(email="learner@example.com").one()
+    db.add(models.RevisionNote(user_id=user.id, topic="Existing Topic", notes=[{"text": "Keep this note."}]))
+    db.commit()
+    db.close()
+    response = client.post("/documents/upload", headers=user_headers,
+                           files={"file": ("notes.pdf", b"%PDF-1.7 sample", "application/pdf")})
+    assert response.status_code == 202
+    db = sessions()
+    saved = db.query(models.RevisionNote).filter_by(topic="Existing Topic").one()
+    assert saved.notes == [{"text": "Keep this note."}]
+    db.close()
+
+
 def test_qna_persists_structured_citations(app_db, user_headers, monkeypatch):
     client, _ = app_db
     monkeypatch.setattr(generator, "search", lambda *args, **kwargs: {
@@ -60,11 +80,7 @@ def test_qna_persists_structured_citations(app_db, user_headers, monkeypatch):
         "metadatas": [[{"source": "notes.pdf", "page": 4}]],
         "distances": [[0.1]],
     })
-    monkeypatch.setattr(generator, "groq_client", lambda: SimpleNamespace(chat=SimpleNamespace(
-        completions=SimpleNamespace(create=lambda **kwargs: SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content="A closure retains its lexical environment."))]
-        ))
-    )))
+    monkeypatch.setattr(generator, "chat", lambda *args, **kwargs: SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="A closure retains its lexical environment."))]))
     response = client.post("/qna/ask", headers=user_headers, json={"question": "What is a closure?"})
     assert response.status_code == 200
     assert response.json()["citations"][0]["source"] == "notes.pdf"
@@ -76,9 +92,15 @@ def test_qna_persists_structured_citations(app_db, user_headers, monkeypatch):
 
 def test_quiz_attempts_mastery_history_and_ownership(app_db, user_headers, monkeypatch):
     client, sessions = app_db
+    db = sessions()
+    user = db.query(models.User).filter_by(email="learner@example.com").one()
+    db.add(models.RevisionNote(user_id=user.id, topic="Existing Topic", notes=[{"text": "Keep this note."}]))
+    db.commit()
+    db.close()
+
     monkeypatch.setattr(quiz_generator, "search", lambda *args, **kwargs: {
-        "documents": [["A closure retains an enclosing scope."]],
-        "metadatas": [[{"source": "notes.pdf", "page": 5}]],
+        "documents": [["A closure retains an enclosing scope and its lexical environment for later use by a function.", "A nested function can access variables from the enclosing function after it has returned and the outer call is complete."]],
+        "metadatas": [[{"source": "notes.pdf", "page": 5}, {"source": "notes.pdf", "page": 6}]],
         "distances": [[0.1]],
     })
     output = [{
@@ -86,15 +108,12 @@ def test_quiz_attempts_mastery_history_and_ownership(app_db, user_headers, monke
         "options": ["An enclosing scope", "Only global state", "No state", "A database"],
         "correct_answer": "An enclosing scope",
         "explanation": "It retains its lexical environment.",
-        "source": "notes.pdf, page 5",
+        "evidence_id": "E1",
     }]
-    monkeypatch.setattr(quiz_generator, "groq_client", lambda: SimpleNamespace(chat=SimpleNamespace(
-        completions=SimpleNamespace(create=lambda **kwargs: SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(output)))]
-        ))
-    )))
+    monkeypatch.setenv("QUIZ_JUDGE", "0")
+    monkeypatch.setattr(quiz_generator, "chat", lambda *args, **kwargs: SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(output)))]))
     created = client.post("/quiz/generate", headers=user_headers, json={"topic": "Closures"})
-    assert created.status_code == 201
+    assert created.status_code == 201, created.text
     quiz = created.json()
     run = client.post(f"/quiz/{quiz['id']}/runs", headers=user_headers).json()
     question_id = quiz["questions"][0]["id"]
@@ -121,8 +140,14 @@ def test_quiz_attempts_mastery_history_and_ownership(app_db, user_headers, monke
     assert result.json()["total"] == 1
     mastery = client.get("/mastery/all", headers=user_headers)
     assert mastery.json()[0]["raw_accuracy"] == 1
+    assert mastery.json()[0]["mastery_state"] == "learning"
+    assert mastery.json()[0]["mastery_score"] < 0.8
     history = client.get("/mastery/history?topic=Closures", headers=user_headers)
     assert history.json()[0]["total"] == 1
+    db = sessions()
+    saved_note = db.query(models.RevisionNote).filter_by(topic="Existing Topic").one()
+    assert saved_note.notes == [{"text": "Keep this note."}]
+    db.close()
     weak = client.get("/mastery/weak?threshold=1&min_attempts=1", headers=user_headers)
     assert weak.json() == []
 

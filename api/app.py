@@ -22,6 +22,8 @@ from fastapi.middleware.cors import CORSMiddleware  # type: ignore[reportMissing
 from api.exceptions import register_exception_handlers
 from api.routers import auth, ingestion, qna, quiz, mastery, topics, revision
 
+logging.basicConfig(level=logging.INFO)
+
 @asynccontextmanager
 async def lifespan(_app):
     if os.getenv("ENV", "development").lower() == "production":

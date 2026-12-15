@@ -1,4 +1,5 @@
 from RAG import retriever
+from vectorstore.store import search_chunks
 
 
 class FakeCollection:
@@ -41,3 +42,28 @@ def test_topic_fallback_never_returns_untagged_or_other_user_chunks(monkeypatch)
     assert result["documents"] == [["chunk A"]]
     where = collection.filters[-1]
     assert where == {"user_id": 9} or {"user_id": 9} in where.get("$and", [])
+
+
+def test_hybrid_retrieval_uses_exact_terms_to_resolve_semantic_tie(monkeypatch):
+    class HybridCollection:
+        def get(self, where, include):
+            return {"ids": ["semantic", "exact"], "metadatas": [
+                {"user_id": 9, "document_id": 1, "source": "a.pdf", "page": 1, "topic": "Science"},
+                {"user_id": 9, "document_id": 1, "source": "a.pdf", "page": 2, "topic": "Science"},
+            ]}
+
+        def query(self, query_texts, n_results, where):
+            return {
+                "ids": [["semantic", "exact"]],
+                "documents": [["A scientific discussion of related systems.", "Photosynthesis converts light into chemical energy in plants."]],
+                "metadatas": [[
+                    {"user_id": 9, "document_id": 1, "source": "a.pdf", "page": 1, "topic": "Science"},
+                    {"user_id": 9, "document_id": 1, "source": "a.pdf", "page": 2, "topic": "Science"},
+                ]],
+                "distances": [[0.1, 0.2]],
+            }
+
+    monkeypatch.setenv("VECTOR_BACKEND", "chroma")
+    records, count = search_chunks("photosynthesis", 9, 2, collection_override=HybridCollection())
+    assert count == 2
+    assert records[0][1] == "exact"

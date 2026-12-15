@@ -1,0 +1,11 @@
+1. Cell Structure
+Cells contain a membrane, cytoplasm, and organelles. The nucleus stores genetic information while other organelles carry out specialized functions.
+
+2. Membrane Transport
+Diffusion moves particles down a concentration gradient. Osmosis describes water movement across a selectively permeable membrane.
+
+3. Cellular Respiration
+Cellular respiration releases energy from glucose and produces ATP. Mitochondria are a major site of aerobic respiration.
+
+4. Genetic Information
+DNA stores hereditary information in genes. The sequence of bases provides instructions used by cells.

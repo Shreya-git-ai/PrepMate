@@ -35,11 +35,10 @@ def run_quiz(topics, runs, user_id):
                 seen.add(normalized)
                 positions[q["options"].index(q["correct_answer"])] += 1
     total = len(all_questions)
-    judged = os.getenv("QUIZ_JUDGE") == "1"
     rows = [("Quiz questions", total), ("Forbidden phrase rate", f"{forbidden_count / max(total, 1):.1%}"),
             ("Duplicate rate", f"{duplicate_count / max(duplicate_possible, 1):.1%}"),
             ("Correct answer positions (A/B/C/D)", " / ".join(map(str, positions))),
-            ("Grounding pass rate", f"100.0% (judge enabled; survivors only)" if judged else "N/A (QUIZ_JUDGE=0)")]
+            ("Grounding/correctness rate", "N/A (validator rejection counts are not instrumented; surviving questions are evidence-checked)")]
     _markdown(rows)
 
 

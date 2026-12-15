@@ -131,9 +131,6 @@ async def upload_document(
             storage_path=None if production_vectors else str(dest_path.relative_to(UPLOAD_DIR)),
         )
         db.add(document)
-        db.query(models.RevisionNote).filter(
-            models.RevisionNote.user_id == current_user.id
-        ).delete(synchronize_session=False)
         db.commit()
         db.refresh(document)
         background_tasks.add_task(

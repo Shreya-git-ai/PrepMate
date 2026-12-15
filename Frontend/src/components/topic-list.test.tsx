@@ -15,8 +15,17 @@ describe("TopicList", () => {
       document_id: 3,
       document_filename: "Python_in_One_Shot.pdf",
       mastery_score: 0,
+      mastery_state: "not_started",
       raw_accuracy: 0,
       total_attempts: 0,
+      parent_topic_id: null,
+      learning_objectives: [],
+      difficulty: null,
+      confidence_score: 0,
+      source_document_ids: [3],
+      supporting_chunk_ids: [],
+      supporting_pages: [],
+      subtopics: [],
     };
     const { container } = render(
       <TopicList topics={[topic]} onPractice={vi.fn()} onAsk={vi.fn()} />,

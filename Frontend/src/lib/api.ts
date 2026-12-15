@@ -280,11 +280,12 @@ export function generateQuiz(
   topic: string,
   num_questions = 5,
   document_id?: number,
+  difficulty: "easy" | "medium" | "hard" = "medium",
 ): Promise<Quiz> {
   return request<Quiz>("/quiz/generate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ topic, num_questions, document_id }),
+    body: JSON.stringify({ topic, num_questions, document_id, difficulty }),
   });
 }
 
@@ -314,6 +315,7 @@ export type TopicMastery = {
   total_attempts: number;
   correct: number;
   mastery_score: number;
+  mastery_state: "not_started" | "learning" | "improving" | "strong" | "mastered";
   raw_accuracy: number;
 };
 
@@ -332,8 +334,17 @@ export type Topic = {
   document_id: number;
   document_filename: string;
   mastery_score: number;
+  mastery_state: TopicMastery["mastery_state"];
   raw_accuracy: number;
   total_attempts: number;
+  parent_topic_id: number | null;
+  learning_objectives: string[];
+  difficulty: "easy" | "medium" | "hard" | null;
+  confidence_score: number;
+  source_document_ids: number[];
+  supporting_chunk_ids: string[];
+  supporting_pages: number[];
+  subtopics: string[];
 };
 
 export type TopicRecovery = {

@@ -16,7 +16,7 @@ Mapping to existing pipeline:
 from datetime import datetime, timezone
 
 from sqlalchemy import (  # pyright: ignore[reportMissingImports]
-    Column, Integer, String, Boolean, DateTime, ForeignKey, Text, JSON,
+    Column, Integer, String, Boolean, DateTime, ForeignKey, Text, JSON, Float,
     UniqueConstraint,
 )
 from sqlalchemy.orm import relationship  # pyright: ignore[reportMissingImports]
@@ -101,9 +101,18 @@ class Topic(Base):
     name = Column(String, nullable=False)
     description = Column(Text, nullable=False, default="")
     is_active = Column(Boolean, nullable=False, default=True, index=True)
+    parent_topic_id = Column(Integer, ForeignKey("topics.id", ondelete="SET NULL"), nullable=True, index=True)
+    learning_objectives = Column(JSON, nullable=False, default=list)
+    difficulty = Column(String, nullable=True)
+    confidence_score = Column(Float, nullable=False, default=0.0)
+    source_document_ids = Column(JSON, nullable=False, default=list)
+    supporting_chunk_ids = Column(JSON, nullable=False, default=list)
+    supporting_pages = Column(JSON, nullable=False, default=list)
 
     user = relationship("User", back_populates="topics")
     document = relationship("Document", back_populates="topics")
+    parent = relationship("Topic", remote_side=[id], back_populates="subtopics")
+    subtopics = relationship("Topic", back_populates="parent", cascade="save-update")
 
 
 class ChatMessage(Base):

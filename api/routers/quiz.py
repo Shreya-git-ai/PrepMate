@@ -83,6 +83,7 @@ def create_quiz(
         user_id=current_user.id,
         num_questions=req.num_questions,
         document_id=req.document_id,
+        difficulty=req.difficulty,
     )
     if not generated:
         raise HTTPException(status_code=422, detail="No valid questions could be generated")
@@ -211,9 +212,6 @@ def submit_attempt(
         topic=question.quiz.topic,
         is_correct=is_correct,
     ))
-    db.query(models.RevisionNote).filter(
-        models.RevisionNote.user_id == current_user.id
-    ).delete(synchronize_session=False)
     db.commit()
     return {
         "question_id": question.id,
