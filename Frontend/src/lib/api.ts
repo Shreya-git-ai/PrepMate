@@ -5,13 +5,26 @@
  * Authorization header attach kar dete hain.
  */
 
-const API_BASE_URL = import.meta.env["VITE_API_BASE_URL"] || "http://127.0.0.1:8000";
+export function resolveApiBaseUrl(configured: string | undefined, isDevelopment: boolean): string {
+  const value = configured?.trim().replace(/\/+$/, "");
+  if (value) return value;
+  return isDevelopment ? "http://127.0.0.1:8000" : "";
+}
+
+const API_BASE_URL = resolveApiBaseUrl(import.meta.env["VITE_API_BASE_URL"], import.meta.env.DEV);
+
+function requireApiBaseUrl(): string {
+  if (!API_BASE_URL) {
+    throw new Error("VITE_API_BASE_URL must be configured for this production build.");
+  }
+  return API_BASE_URL;
+}
 
 const TOKEN_KEY = "prepmate_token";
 export const API_BASE = API_BASE_URL;
 
 export async function wakeServer(): Promise<void> {
-  await fetch(`${API_BASE_URL}/health`, { method: "GET", cache: "no-store" });
+  await fetch(`${requireApiBaseUrl()}/health`, { method: "GET", cache: "no-store" });
 }
 
 export function getToken(): string | null {
@@ -71,9 +84,10 @@ async function request<T>(
     if (token) headers["Authorization"] = `Bearer ${token}`;
   }
 
+  const baseUrl = requireApiBaseUrl();
   let res: Response;
   try {
-    res = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
+    res = await fetch(`${baseUrl}${path}`, { ...options, headers });
   } catch {
     throw new NetworkError();
   }

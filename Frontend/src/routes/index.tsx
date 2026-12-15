@@ -67,7 +67,11 @@ function HomePage() {
     let active = true;
     const timer = window.setTimeout(() => active && setServerSlow(true), 5000);
     wakeServer()
-      .catch(() => undefined)
+      .catch((error: unknown) => {
+        if (error instanceof Error && error.message.includes("VITE_API_BASE_URL")) {
+          setUploadError(error.message);
+        }
+      })
       .finally(() => window.clearTimeout(timer));
     const token = getToken();
     if (!token) {

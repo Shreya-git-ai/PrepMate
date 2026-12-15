@@ -57,6 +57,38 @@ def test_health_ready_and_cors(app_db):
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
 
 
+def test_readiness_rejects_a_stale_postgres_schema(monkeypatch, app_db):
+    import api.app as api_app
+
+    client, _ = app_db
+
+    def stale_schema(_connection):
+        raise RuntimeError("stale schema")
+
+    monkeypatch.setattr(api_app, "_check_database_schema", stale_schema)
+    response = client.get("/ready")
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Database is not ready"
+
+
+def test_migration_head_check_requires_every_merged_head():
+    from api.app import _require_matching_migration_heads
+
+    _require_matching_migration_heads(["head-a"], ["head-a"])
+    with pytest.raises(RuntimeError, match="migrations"):
+        _require_matching_migration_heads(["branch-a"], ["head-a"])
+
+
+def test_production_cors_requires_and_limits_origins():
+    from api.app import _cors_origins
+
+    with pytest.raises(RuntimeError, match="CORS_ORIGINS"):
+        _cors_origins("production", None)
+    origins = _cors_origins("production", "https://study.example.test")
+    assert origins == ["https://study.example.test"]
+    assert "http://localhost:5173" not in origins
+
+
 def test_sample_notes_endpoint_uses_upload_pipeline(app_db, user_headers, monkeypatch, tmp_path):
     from api.routers import ingestion
 

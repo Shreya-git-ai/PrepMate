@@ -12,6 +12,7 @@ import os
 import logging
 import threading
 import time
+from pathlib import Path
 from contextlib import asynccontextmanager
 from fastapi import HTTPException
 from sqlalchemy import text
@@ -87,24 +88,35 @@ def get_groq_status() -> str:
         _groq_status_checked_at = time.monotonic()
         return _groq_status_value
 
-# Frontend (Vite dev server) se requests allow karne ke liye.
-# Production mein FRONTEND_URL .env se aayega (Vercel/Netlify URL).
-_origins = os.getenv("CORS_ORIGINS", os.getenv("FRONTEND_URL", "http://localhost:5173"))
-CORS_ORIGINS = [origin.strip() for origin in _origins.split(",") if origin.strip()]
-if "*" in CORS_ORIGINS:
-    raise RuntimeError("CORS_ORIGINS cannot contain wildcard when credentials are enabled")
+def _cors_origins(environment, configured, frontend_url=None):
+    is_production = environment.lower() == "production"
+    value = (configured or "").strip()
+    if is_production and not value:
+        raise RuntimeError("CORS_ORIGINS must name the deployed frontend in production")
+    if not value:
+        value = frontend_url or "http://localhost:5173"
+    origins = [origin.strip() for origin in value.split(",") if origin.strip()]
+    if not is_production:
+        origins.extend([
+            "http://localhost:5173", "http://127.0.0.1:5173",
+            "http://localhost:8080", "http://127.0.0.1:8080",
+            "http://localhost:8081", "http://127.0.0.1:8081",
+        ])
+    origins = list(dict.fromkeys(origins))
+    if "*" in origins:
+        raise RuntimeError("CORS_ORIGINS cannot contain wildcard when credentials are enabled")
+    return origins
+
+
+CORS_ORIGINS = _cors_origins(
+    os.getenv("ENV", "development"),
+    os.getenv("CORS_ORIGINS"),
+    os.getenv("FRONTEND_URL"),
+)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=list(dict.fromkeys([
-        *CORS_ORIGINS,
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:8080",
-        "http://127.0.0.1:8080",
-        "http://localhost:8081",
-        "http://127.0.0.1:8081",
-    ])),
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -131,12 +143,53 @@ def health():
     return {"status": "ok"}
 
 
+def _require_matching_migration_heads(actual_heads, expected_heads):
+    if set(actual_heads) != set(expected_heads):
+        raise RuntimeError("Database migrations are not at the application head")
+
+
+def _check_database_schema(connection):
+    """Fail readiness when PostgreSQL has not received the app's forward migrations."""
+    if connection.dialect.name != "postgresql":
+        return
+
+    from alembic.config import Config
+    from alembic.migration import MigrationContext
+    from alembic.script import ScriptDirectory
+
+    config = Config()
+    config.set_main_option(
+        "script_location", str(Path(__file__).resolve().parents[1] / "alembic")
+    )
+    expected_heads = ScriptDirectory.from_config(config).get_heads()
+    actual_heads = MigrationContext.configure(connection).get_current_heads()
+    _require_matching_migration_heads(actual_heads, expected_heads)
+
+    if os.getenv("VECTOR_BACKEND", "chroma").lower() == "pgvector":
+        extension = connection.execute(
+            text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
+        ).first()
+        vector_type = connection.execute(text("""
+            SELECT format_type(attribute.atttypid, attribute.atttypmod)
+            FROM pg_attribute AS attribute
+            JOIN pg_class AS relation ON relation.oid = attribute.attrelid
+            JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+            WHERE namespace.nspname = current_schema()
+              AND relation.relname = 'document_chunks'
+              AND attribute.attname = 'embedding'
+              AND NOT attribute.attisdropped
+        """)).scalar()
+        if extension is None or vector_type != "vector(384)":
+            raise RuntimeError("pgvector is missing or has an incompatible embedding column")
+
+
 @app.get("/ready")
 def ready():
     try:
         from api.database import engine
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
+            _check_database_schema(connection)
         return {"status": "ready"}
     except Exception:
         raise HTTPException(status_code=503, detail="Database is not ready")

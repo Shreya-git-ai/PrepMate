@@ -26,30 +26,45 @@ def migrate():
                     continue
                 if vector is None or len(vector) != 384:
                     raise ValueError(f"Chunk {cid!r} has an incompatible embedding dimension; expected 384")
-                owner = (int(metadata["user_id"]), int(metadata["document_id"]))
-                expected[cid] = owner
-                batch_expected[cid] = owner
-                conn.execute(text("""INSERT INTO document_chunks
-                    (id,user_id,document_id,page,heading,topic,content,embedding,parent_section,section_path,content_type,chunk_index)
-                    VALUES (:id,:u,:d,:p,:h,:t,:c,CAST(:v AS vector),:parent,:path,:type,:idx)
-                    ON CONFLICT (id) DO NOTHING"""), {
-                    "id": cid, "u": int(metadata["user_id"]), "d": int(metadata["document_id"]),
-                    "p": int(metadata.get("page", 0)), "h": metadata.get("heading", ""),
-                    "t": metadata.get("topic", ""), "c": content or "",
+                values = {
+                    "id": cid,
+                    "u": int(metadata["user_id"]),
+                    "d": int(metadata["document_id"]),
+                    "p": int(metadata.get("page", 0)),
+                    "h": metadata.get("heading", ""),
+                    "t": metadata.get("topic", ""),
+                    "c": content or "",
                     "v": "[" + ",".join(map(str, vector.tolist())) + "]",
                     "parent": metadata.get("parent_section", ""),
                     "path": metadata.get("section_path", ""),
                     "type": metadata.get("content_type", "prose"),
                     "idx": int(metadata.get("chunk_index", 0)),
-                })
-            if batch_expected:
-                found = conn.execute(text(
-                    "SELECT id,user_id,document_id FROM document_chunks WHERE id = ANY(CAST(:ids AS text[]))"
-                ), {"ids": list(batch_expected)}).all()
-                actual = {row.id: (row.user_id, row.document_id) for row in found}
-                conflicts = [cid for cid, owner in batch_expected.items() if actual.get(cid) != owner]
-                if conflicts:
-                    raise RuntimeError(f"Existing pgvector chunk IDs conflict with source ownership ({len(conflicts)} records)")
+                }
+                expected[cid] = values
+                batch_expected[cid] = values
+                conn.execute(text("""INSERT INTO document_chunks
+                    (id,user_id,document_id,page,heading,topic,content,embedding,parent_section,section_path,content_type,chunk_index)
+                    VALUES (:id,:u,:d,:p,:h,:t,:c,CAST(:v AS vector),:parent,:path,:type,:idx)
+                    ON CONFLICT (id) DO NOTHING"""), values)
+            for cid, values in batch_expected.items():
+                matches = conn.execute(text("""
+                    SELECT user_id IS NOT DISTINCT FROM :u
+                       AND document_id IS NOT DISTINCT FROM :d
+                       AND page IS NOT DISTINCT FROM :p
+                       AND heading IS NOT DISTINCT FROM :h
+                       AND topic IS NOT DISTINCT FROM :t
+                       AND content IS NOT DISTINCT FROM :c
+                       AND embedding IS NOT DISTINCT FROM CAST(:v AS vector)
+                       AND parent_section IS NOT DISTINCT FROM :parent
+                       AND section_path IS NOT DISTINCT FROM :path
+                       AND content_type IS NOT DISTINCT FROM :type
+                       AND chunk_index IS NOT DISTINCT FROM :idx
+                    FROM document_chunks WHERE id = :id
+                """), values).scalar()
+                if not matches:
+                    raise RuntimeError(
+                        f"Existing pgvector chunk {cid!r} differs from its Chroma source; refusing to overwrite it"
+                    )
         offset += len(data["ids"])
     with engine.connect() as conn:
         verified = conn.execute(text(
