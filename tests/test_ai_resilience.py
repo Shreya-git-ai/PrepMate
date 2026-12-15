@@ -46,7 +46,7 @@ def test_groq_failures_are_translated_and_redacted(monkeypatch, caplog, error, e
         raise error
 
     client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=fail)))
-    monkeypatch.setattr(generator, "groq_client", lambda: client)
+    monkeypatch.setattr(generator, "chat", lambda *args, **kwargs: client.chat.completions.create(**kwargs))
     with pytest.raises(AIServiceError) as caught:
         generator.generate_answer("question", user_id=1)
     assert caught.value.message == expected

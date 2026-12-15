@@ -2,6 +2,7 @@
 
 import os
 import re
+from collections import Counter
 
 from pypdf import PdfReader
 
@@ -149,17 +150,61 @@ def _page_chunks(text):
 
 def chunk_pdf(file_path, source_name=None):
     """Extract page-aware chunks; each chunk stays on a single PDF page."""
-    reader = PdfReader(file_path)
+    reader = PdfReader(file_path, strict=False)
     filename = source_name or os.path.basename(file_path)
+    extracted = []
+    edge_lines = Counter()
+    for page in reader.pages:
+        try:
+            text = page.extract_text(extraction_mode="layout") or ""
+        except (TypeError, ValueError):
+            text = page.extract_text() or ""
+        text = (text.replace("\u00ad", "").replace("ﬁ", "fi").replace("ﬂ", "fl")
+                .replace("\x00", "").replace("\r", "\n"))
+        lines = [re.sub(r"\s+", " ", line).strip() for line in text.splitlines()]
+        nonempty = [line for line in lines if line]
+        edge_lines.update(set(nonempty[:3] + nonempty[-3:]))
+        extracted.append(lines)
+    repeated = {line for line, count in edge_lines.items()
+                if len(reader.pages) > 1 and count >= max(2, int(len(reader.pages) * 0.6))}
     chunks = []
-    for page_num, page in enumerate(reader.pages, start=1):
-        text = page.extract_text() or ""
+    path = []
+    for page_num, lines in enumerate(extracted, start=1):
+        # Retain empty lines because they delimit headings, lists, tables and code blocks.
+        text = "\n".join("" if not line else line for line in lines if not line or line not in repeated)
         if not text.strip():
             continue
-        for chunk in _page_chunks(text):
+        for chunk_index, chunk in enumerate(_page_chunks(text)):
+            heading = chunk.get("heading", "")
+            if heading:
+                numeric = re.match(r"^(\d+(?:\.\d+)*)", heading)
+                if numeric:
+                    depth = numeric.group(1).count(".")
+                    path = path[:depth]
+                    path.append(heading)
+                elif heading != (path[-1] if path else None):
+                    path = [heading]
+            body = chunk["text"]
+            chunk["section_path"] = " > ".join(path or ([heading] if heading else []))
+            chunk["parent_section"] = path[-2] if len(path) > 1 else ""
+            chunk["content_type"] = _content_type(body)
+            chunk["chunk_index"] = chunk_index
             chunk.update(source=filename, page=page_num)
             chunks.append(chunk)
     return chunks
+
+
+def _content_type(text):
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if any(_FENCE.match(line) for line in lines) or _looks_like_code(text):
+        return "code"
+    if sum(bool(re.match(r"(?:[-*+]\s|\d+[.)]\s|[•▪]\s)", line)) for line in lines) >= 2:
+        return "list"
+    if sum(bool(re.search(r"\S\s{2,}\S", line)) or line.count("|") >= 2 for line in lines) >= 2:
+        return "table"
+    if sum(bool(re.search(r"[=∑∫√±≤≥→×÷^_{}]", line)) for line in lines) >= max(1, len(lines) // 2):
+        return "math"
+    return "prose"
 
 
 def chunk_folder(folder_path):

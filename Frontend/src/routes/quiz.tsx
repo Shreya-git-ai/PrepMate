@@ -21,6 +21,7 @@ function QuizPage() {
   const [topicSearch, setTopicSearch] = useState("");
   const [selectedTopic, setSelectedTopic] = useState("");
   const [questionCount, setQuestionCount] = useState(5);
+  const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">("medium");
   const topicsQuery = useQuery({
     queryKey: ["topics"],
     queryFn: () => api.getTopics(),
@@ -42,7 +43,15 @@ function QuizPage() {
     enabled: !topic && !quizId,
   });
   const generatedQuiz = useMutation({
-    mutationFn: ({ name, count }: { name: string; count: number }) => api.generateQuiz(name, count),
+    mutationFn: ({
+      name,
+      count,
+      level,
+    }: {
+      name: string;
+      count: number;
+      level: "easy" | "medium" | "hard";
+    }) => api.generateQuiz(name, count, undefined, level),
     onSuccess: (quiz) =>
       navigate({ to: "/quiz", search: { topic: undefined, quiz_id: quiz.id }, replace: true }),
   });
@@ -50,9 +59,9 @@ function QuizPage() {
   useEffect(() => {
     if (topic && autoStartTopic.current !== topic && !generatedQuiz.isPending) {
       autoStartTopic.current = topic;
-      generatedQuiz.mutate({ name: topic, count: questionCount });
+      generatedQuiz.mutate({ name: topic, count: questionCount, level: difficulty });
     }
-  }, [topic, generatedQuiz, questionCount]);
+  }, [topic, generatedQuiz, questionCount, difficulty]);
 
   const quiz = quizQuery.data;
   const [runId, setRunId] = useState<number | null>(null);
@@ -177,6 +186,19 @@ function QuizPage() {
                 ))}
               </div>
               <span className="quiz-settings-note">Questions per quiz</span>
+              <span>Difficulty</span>
+              <div className="quiz-count-picker" aria-label="Quiz difficulty">
+                {(["easy", "medium", "hard"] as const).map((level) => (
+                  <button
+                    key={level}
+                    type="button"
+                    className={difficulty === level ? "is-active" : ""}
+                    onClick={() => setDifficulty(level)}
+                  >
+                    {level.charAt(0).toUpperCase() + level.slice(1)}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="quiz-topic-footer">
               <p>
@@ -188,7 +210,11 @@ function QuizPage() {
                 disabled={!selectedTopic || generatedQuiz.isPending}
                 onClick={() =>
                   selectedTopic &&
-                  generatedQuiz.mutate({ name: selectedTopic, count: questionCount })
+                  generatedQuiz.mutate({
+                    name: selectedTopic,
+                    count: questionCount,
+                    level: difficulty,
+                  })
                 }
               >
                 <Sparkles className="mr-2 size-4" />

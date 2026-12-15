@@ -1,0 +1,5 @@
+[
+  {"name":"code-heavy-slides","style":"code-heavy slides","concepts":["Control Flow","Type Conversion","Operator Precedence","Functions"],"keywords":[["if","else","condition"],["int(","float(","convert"],["precedence","operator","multiply"],["def ","return","parameter"]]},
+  {"name":"prose-lecture-notes","style":"prose lecture notes","concepts":["Working Memory","Attention","Long-Term Memory","Retrieval Practice"],"keywords":[["working memory","short-term","capacity"],["attention","focus","selective"],["long-term memory","consolidation","durable"],["retrieval practice","recall","practice"]]},
+  {"name":"numbered-textbook-headings","style":"textbook with numbered headings","concepts":["Cell Structure","Membrane Transport","Cellular Respiration","Genetic Information"],"keywords":[["cell membrane","organelle","cytoplasm"],["diffusion","osmosis","transport"],["respiration","atp","mitochondria"],["dna","gene","genetic"]]}
+]

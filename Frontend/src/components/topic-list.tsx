@@ -3,6 +3,14 @@ import type { CSSProperties } from "react";
 
 import type { Topic } from "../lib/api";
 
+const masteryLabels: Record<Topic["mastery_state"], string> = {
+  not_started: "Not started",
+  learning: "Learning",
+  improving: "Improving",
+  strong: "Strong",
+  mastered: "Mastered",
+};
+
 export function TopicList({
   topics,
   onPractice,
@@ -18,10 +26,29 @@ export function TopicList({
         <article key={topic.id} className="topic-card rounded-2xl bg-card p-5 shadow-soft">
           <div className="topic-card-content">
             <div className="min-w-0 flex-1">
+              {topic.parent_topic_id != null && (
+                <p className="text-xs text-muted-foreground">
+                  Under{" "}
+                  {topics.find((parent) => parent.id === topic.parent_topic_id)?.name ??
+                    "parent topic"}
+                </p>
+              )}
               <h2 className="font-bold">{topic.name}</h2>
               <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
                 {topic.description}
               </p>
+              {topic.learning_objectives.length > 0 && (
+                <ul className="mt-2 list-inside list-disc text-xs text-muted-foreground">
+                  {topic.learning_objectives.slice(0, 3).map((objective) => (
+                    <li key={objective}>{objective}</li>
+                  ))}
+                </ul>
+              )}
+              {topic.subtopics.length > 0 && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Subtopics: {topic.subtopics.join(", ")}
+                </p>
+              )}
               <p className="topic-source mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
                 <BookOpen className="size-3.5" /> {topic.document_filename}
               </p>
@@ -54,7 +81,7 @@ export function TopicList({
                 >
                   <span>{Math.round(topic.mastery_score * 100)}%</span>
                 </span>
-                <span className="text-sm">Mastery</span>
+                <span className="text-sm">{masteryLabels[topic.mastery_state]}</span>
                 <span className="topic-attempt-count">
                   {topic.total_attempts} {topic.total_attempts === 1 ? "attempt" : "attempts"}
                 </span>

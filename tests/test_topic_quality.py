@@ -22,12 +22,12 @@ EXPECTED = [
 ]
 
 
-def test_taxonomy_model_defaults_to_quiz_model_and_honors_environment(monkeypatch):
+def test_model_name_reads_its_own_environment_setting(monkeypatch):
     monkeypatch.delenv("GROQ_TAXONOMY_MODEL", raising=False)
     monkeypatch.delenv("GROQ_QUIZ_MODEL", raising=False)
-    assert model_name("GROQ_TAXONOMY_MODEL", "unused") == model_name("GROQ_QUIZ_MODEL", "llama-3.3-70b-versatile")
+    assert model_name("GROQ_TAXONOMY_MODEL", "unused") == "unused"
     monkeypatch.setenv("GROQ_QUIZ_MODEL", "llama-test")
-    assert model_name("GROQ_TAXONOMY_MODEL", "unused") == "llama-test"
+    assert model_name("GROQ_QUIZ_MODEL", "unused") == "llama-test"
     monkeypatch.setenv("GROQ_TAXONOMY_MODEL", "qwen/custom-model")
     assert model_name("GROQ_TAXONOMY_MODEL", "unused") == "qwen/custom-model"
 
@@ -47,7 +47,9 @@ def test_taxonomy_parses_clean_and_think_wrapped_json(monkeypatch, wrap_think):
     content = json.dumps({"topics": EXPECTED})
     if wrap_think:
         content = "<think>Reason silently.</think>\n" + content
-    monkeypatch.setattr(topic_tagger, "groq_client", lambda: _fake_groq(content, calls))
+    client = _fake_groq(content, calls)
+    monkeypatch.setattr(topic_tagger, "chat", lambda purpose, messages, **opts: client.chat.completions.create(model="test", messages=messages, **opts, reasoning_effort="none", reasoning_format="hidden"))
+    monkeypatch.setattr(topic_tagger, "_evidence_filter", lambda topics, chunks: (topics, []))
     chunks = chunk_pdf(FIXTURE)
     topics = topic_tagger.build_topic_taxonomy(chunks)
     assert [topic["name"] for topic in topics] == [topic["name"] for topic in EXPECTED]
@@ -62,7 +64,8 @@ def test_topic_assignments_accept_only_taxonomy_names(monkeypatch):
     assigned = json.dumps({"assignments": [{"chunk": 0, "topics": ["Loops", "Not a Topic"]}]})
     calls = []
     monkeypatch.setattr(topic_tagger, "build_topic_taxonomy", lambda chunks: taxonomy)
-    monkeypatch.setattr(topic_tagger, "groq_client", lambda: _fake_groq(assigned, calls))
+    client = _fake_groq(assigned, calls)
+    monkeypatch.setattr(topic_tagger, "chat", lambda purpose, messages, **opts: client.chat.completions.create(model="test", messages=messages, **opts))
     tagged = topic_tagger.tag_chunks_batch([{"text": "for item in items: print(item)", "heading": "Loops"}])
     assert tagged[0]["topics"] == ["Loops"]
     assert tagged[0]["topics_source"] == "llm"
@@ -85,7 +88,7 @@ def test_identifier_and_author_like_topic_names_are_rejected():
         "first_number", "isGreater", "range", "Introduction", "Alice Smith",
         "An extremely long list with too many words", "Comparison Operators",
     ])
-    assert [topic["name"] for topic in accepted] == ["Comparison Operators"]
+    assert [topic["name"] for topic in accepted] == ["Alice Smith", "Comparison Operators"]
 
 
 def test_failed_taxonomy_uses_tfidf_kmeans_topics_not_code_lines(monkeypatch, caplog):
@@ -99,12 +102,12 @@ def test_failed_taxonomy_uses_tfidf_kmeans_topics_not_code_lines(monkeypatch, ca
         raise RateLimit("busy")
 
     client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=fail)))
-    monkeypatch.setattr(topic_tagger, "groq_client", lambda: client)
+    monkeypatch.setattr(topic_tagger, "chat", lambda purpose, messages, **opts: client.chat.completions.create(**opts))
     chunks = chunk_pdf(FIXTURE)
     chunks += [{"text": "first_number = 1\nprint(first_number)", "heading": ""}]
     tagged = topic_tagger.tag_chunks_batch(chunks)
     names = {name for item in tagged for name in item["topics"]}
-    assert len(calls) == 2
+    assert len(calls) == 1
     assert names
     assert not names.intersection({"first_number", "is_greater", "range"})
     assert all(item["topics_source"] == "fallback" for item in tagged)

@@ -1,6 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, Clock3, FileText, LoaderCircle } from "lucide-react";
 
 import { AppShell } from "@/components/app-shell";
 import { TopicList } from "@/components/topic-list";
@@ -35,67 +34,19 @@ function TopicsPage() {
       action={
         <Button
           variant="outline"
-          onClick={() => void topicsQuery.refetch()}
-          disabled={topicsQuery.isFetching}
+          onClick={() => {
+            const recoverable = needsRegeneration.filter((item) => !item.regenerating);
+            if (recoverable.length)
+              recoverable.forEach((item) => regenerateMutation.mutate(item.document_id));
+            else void topicsQuery.refetch();
+          }}
+          disabled={topicsQuery.isFetching || regenerateMutation.isPending}
         >
           Refresh topics
         </Button>
       }
     >
       <div className="topics-dashboard mx-auto flex max-w-4xl flex-col gap-4">
-        {needsRegeneration.length > 0 && (
-          <section className="topics-pending-panel rounded-2xl bg-card p-4 shadow-soft">
-            <div className="mb-2 flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-bold">Pending topic extraction</h2>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  A few files still need topic organization.
-                </p>
-              </div>
-              <span className="topics-pending-count">{needsRegeneration.length}</span>
-            </div>
-            <div className="topics-pending-list">
-              {needsRegeneration.map((document) => (
-                <div key={document.document_id} className="topics-pending-row">
-                  <div className="topics-pending-file">
-                    <span className="topics-file-icon">
-                      <FileText className="size-4" />
-                    </span>
-                    <span className="truncate">{document.document_filename}</span>
-                  </div>
-                  <div className="topics-pending-status">
-                    {document.regenerating ? (
-                      <LoaderCircle className="size-4 animate-spin" />
-                    ) : (
-                      <AlertCircle className="size-4" />
-                    )}
-                    <span>
-                      {document.regenerating
-                        ? "Extraction in progress"
-                        : "Topic extraction needs attention"}
-                    </span>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="rounded-full"
-                    disabled={document.regenerating || regenerateMutation.isPending}
-                    onClick={() => regenerateMutation.mutate(document.document_id)}
-                  >
-                    {document.regenerating ? (
-                      <>
-                        <Clock3 className="mr-1 size-3.5" />
-                        Working…
-                      </>
-                    ) : (
-                      "Try again"
-                    )}
-                  </Button>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
         {regenerateMutation.isError && (
           <p role="status" className="text-sm text-muted-foreground">
             We couldn’t refresh topics just now. Please try again.

@@ -1,0 +1,11 @@
+Working Memory
+Working memory temporarily holds a small amount of information while a person reasons or completes a task. Its limited capacity means that complex instructions can overwhelm it.
+
+Attention
+Attention selects information for further processing. Selective attention helps a learner focus on relevant signals while ignoring distractions.
+
+Long-Term Memory
+Long-term memory stores knowledge over extended periods. Consolidation strengthens memories through time, sleep, and repeated use.
+
+Retrieval Practice
+Retrieval practice strengthens learning by recalling information from memory. Spacing retrieval attempts over time supports durable recall.

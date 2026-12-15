@@ -3,7 +3,6 @@ from types import SimpleNamespace
 
 import chromadb
 import pytest
-from chromadb.utils import embedding_functions
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
@@ -29,8 +28,50 @@ def test_citation_cleanup_preserves_markdown_and_followups():
     assert "(source:" not in answer
     assert follow_ups == ["Who receives it?", "What date is shown?"]
 
+
+def test_answer_citations_require_a_valid_returned_evidence_label(monkeypatch):
+    result = {"ids": [["a", "b"]], "documents": [["Supported detail A.", "Supported detail B."]],
+              "metadatas": [[{"source": "A.pdf", "page": 1}, {"source": "B.pdf", "page": 2}]],
+              "similarities": [[0.9, 0.8]], "scoped_count": 2}
+    monkeypatch.setattr(generator, "search", lambda *args, **kwargs: result)
+
+    def respond(payload):
+        monkeypatch.setattr(generator, "chat", lambda *args, **kwargs: SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=__import__("json").dumps(payload)))])
+        )
+        return generator.generate_answer("What is supported?", user_id=1)
+
+    assert [item["source"] for item in respond({"answer": "A", "follow_ups": [], "evidence_ids": ["E2"]})["citations"]] == ["B.pdf"]
+    assert respond({"answer": "No support", "follow_ups": [], "evidence_ids": []})["citations"] == []
+    assert respond({"answer": "Invented", "follow_ups": [], "evidence_ids": ["E99"]})["citations"] == []
+
+class _DeterministicEmbedding:
+    """Small token-vector fixture; tests never download or initialize a model."""
+    def name(self):
+        return "prepmate-test-token-v1"
+
+    def __call__(self, input):
+        import hashlib
+        import numpy as np
+        vectors = []
+        for text in input:
+            vector = np.zeros(128, dtype=np.float32)
+            for token in __import__("re").findall(r"[a-z0-9]+", text.lower()):
+                idx = int.from_bytes(hashlib.blake2b(token.encode(), digest_size=4).digest(), "little") % len(vector)
+                vector[idx] += 1
+            norm = np.linalg.norm(vector)
+            vectors.append((vector / norm if norm else vector).tolist())
+        return vectors
+
+    def embed_query(self, input):
+        return self(input)
+
+    def embed_documents(self, input):
+        return self(input)
+
+
 def _embedding():
-    return embedding_functions.SentenceTransformerEmbeddingFunction(model_name="all-MiniLM-L6-v2")
+    return _DeterministicEmbedding()
 
 
 def test_real_embedding_scoped_search_and_answer_citations(tmp_path, monkeypatch):
@@ -53,10 +94,10 @@ def test_real_embedding_scoped_search_and_answer_citations(tmp_path, monkeypatch
             class completions:
                 @staticmethod
                 def create(**kwargs):
-                    assert "Certificate.pdf, page 1" in kwargs["messages"][-1]["content"]
+                    assert "Certificate.pdf, page 1" not in kwargs["messages"][-1]["content"]
                     return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="The learner receives it after completion."))])
     monkeypatch.setattr(generator, "search", lambda *a, **k: result)
-    monkeypatch.setattr(generator, "groq_client", lambda: FakeGroq())
+    monkeypatch.setattr(generator, "chat", lambda purpose, messages, **kwargs: FakeGroq.chat.completions.create(messages=messages, **kwargs))
     answer = generator.generate_answer("certificate is awarded to?", user_id=5)
     assert answer["answer"].startswith("The learner")
     assert answer["citations"][0]["source"] == "Certificate.pdf"
@@ -85,7 +126,7 @@ def test_greeting_skips_retrieval_and_out_of_scope_shows_closest_matches(monkeyp
                 @staticmethod
                 def create(**kwargs):
                     return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="The notes mention a certificate."))])
-    monkeypatch.setattr(generator, "groq_client", lambda: FakeClient())
+    monkeypatch.setattr(generator, "chat", lambda purpose, messages, **kwargs: FakeClient.chat.completions.create(messages=messages, **kwargs))
     assert generator.generate_answer("certificate", user_id=1)["answer"].startswith("The notes")
 
 
@@ -102,12 +143,21 @@ def test_short_document_skips_threshold_and_single_page_fixture_is_extracted(mon
                 def create(**kwargs):
                     called.append(True)
                     return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="partial answer"))])
-    monkeypatch.setattr(generator, "groq_client", lambda: FakeClient())
+    monkeypatch.setattr(generator, "chat", lambda purpose, messages, **kwargs: FakeClient.chat.completions.create(messages=messages, **kwargs))
     assert generator.generate_answer("who receives the certificate?", user_id=1)["answer"] == "partial answer"
     assert called
 
 
-def test_reindex_is_idempotent_and_removes_legacy_chunks(app_db, user_headers, tmp_path):
+def test_reindex_is_idempotent_and_removes_legacy_chunks(app_db, user_headers, tmp_path, monkeypatch):
+    import ingestion.embed_and_store as ingestion_pipeline
+    monkeypatch.setattr(ingestion_pipeline, "embed_texts", lambda texts: _DeterministicEmbedding()(texts))
+    monkeypatch.setattr(ingestion_pipeline, "tag_chunks_batch", lambda chunks: [
+        {"topics": ["Certificate"], "topic_descriptions": {"Certificate": "Award details."},
+         "topic_details": [{"name": "Certificate", "description": "Award details.",
+                            "learning_objectives": [], "difficulty": "easy", "confidence_score": 0.8,
+                            "supporting_chunk_ids": [chunk["chunk_id"]], "supporting_pages": [chunk["page"]]}],
+         "topics_source": "fixture"} for chunk in chunks
+    ])
     _, sessions = app_db
     db = sessions()
     user = db.query(models.User).filter_by(email="learner@example.com").one()

@@ -49,8 +49,17 @@ def list_topics(
                 document_id=topic.document_id,
                 document_filename=filename,
                 mastery_score=mastery.mastery_score,
+                mastery_state=mastery.mastery_state,
                 raw_accuracy=mastery.raw_accuracy,
                 total_attempts=mastery.total_attempts,
+                parent_topic_id=topic.parent_topic_id,
+                learning_objectives=topic.learning_objectives or [],
+                difficulty=topic.difficulty,
+                confidence_score=topic.confidence_score or 0.0,
+                source_document_ids=topic.source_document_ids or [topic.document_id],
+                supporting_chunk_ids=topic.supporting_chunk_ids or [],
+                supporting_pages=topic.supporting_pages or [],
+                subtopics=[child.name for child in topic.subtopics if child.is_active],
             )
         )
     active_document_ids = {item.document_id for item in response_topics}

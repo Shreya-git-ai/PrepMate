@@ -1,4 +1,14 @@
 from vectorstore.store import search_chunks, topic_counts
+import re
+
+
+def clean_model_context(document, metadata):
+    """Remove retrieval/source metadata before sending chunk text to a model."""
+    text = re.sub(r"\[Source:[^\]]*\]", "", document, flags=re.IGNORECASE)
+    source = str(metadata.get("source", "")).strip()
+    if source:
+        text = re.sub(re.escape(source), "", text, flags=re.IGNORECASE)
+    return text.strip()
 
 
 def get_collections():

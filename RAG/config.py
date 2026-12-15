@@ -9,8 +9,6 @@ load_dotenv(BASE_DIR / ".env")
 
 
 def model_name(env_name: str, default: str) -> str:
-    if env_name == "GROQ_TAXONOMY_MODEL":
-        default = os.getenv("GROQ_QUIZ_MODEL", "llama-3.3-70b-versatile")
     return os.getenv(env_name, default)
 
 
@@ -39,17 +37,15 @@ def check_configured_models():
     """Log model IDs configured for this app that are absent from Groq's model list."""
     logger = __import__("logging").getLogger(__name__)
     try:
-        available = {item.id for item in groq_client().models.list().data}
+        from RAG.llm import _available_models, resolved_models
+        available = _available_models()
     except Exception as exc:
         logger.warning("Could not verify configured Groq models (%s)", type(exc).__name__)
         return
     logger.info("Available Groq model IDs: %s", ", ".join(sorted(available)))
-    configured = {
-        "GROQ_QNA_MODEL": model_name("GROQ_QNA_MODEL", "llama-3.3-70b-versatile"),
-        "GROQ_QUIZ_MODEL": model_name("GROQ_QUIZ_MODEL", "llama-3.3-70b-versatile"),
-        "GROQ_REVISION_MODEL": model_name("GROQ_REVISION_MODEL", "llama-3.3-70b-versatile"),
-        "GROQ_TAXONOMY_MODEL": model_name("GROQ_TAXONOMY_MODEL", "llama-3.3-70b-versatile"),
-    }
+    purposes = {"taxonomy": "GROQ_TAXONOMY_MODEL", "quiz": "GROQ_QUIZ_MODEL",
+                "ask": "GROQ_QNA_MODEL", "revision": "GROQ_REVISION_MODEL"}
+    configured = {purposes[purpose]: resolved_models(purpose)[0] for purpose in purposes}
     missing = [f"{name}={value}" for name, value in configured.items() if value not in available]
     if missing:
         logger.warning("Configured Groq model IDs were not found: %s", ", ".join(missing))
